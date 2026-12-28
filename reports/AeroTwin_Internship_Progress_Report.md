@@ -11,7 +11,7 @@
 - **WP4–WP5 (2D NACA 0012):** Built `geometry/airfoil2d.py`, `reference/heat2d_fem.py` (`scikit-fem`), and `pinn/heat2d.py`. Rel L2 at `t=20s`: **0.9375%** (MAE `4.86 °C`).
 - **WP6–WP7 (3D Blade & Reference Data):** Generated `data/geometry/blade.msh` (1889 nodes, 3831 tets), `data/reference/case_001.npz`, and `data/sensors/sensors.csv` (132 rows).
 - **WP8–WP9 (3D PINN & Inverse):** Built `pinn/heat3d.py` (Rel L2 **2.7402%** at `t=20s`) and `pinn/inverse_heat.py` (recovered thermal diffusivity $\alpha$ within **0.59%** relative error).
-- **WP10–WP12 (API, Dashboard & QA):** Built FastAPI (`api/`) + React/Three.js/Plotly (`web/`), verified `vite build`, and passed all `pytest` tests.
+- **WP10–WP12 (API, Dashboard & QA):** Built FastAPI (`api/`) + React/Three.js/Plotly (`web/`), verified `vite build`, verified live FastAPI (`/health`, `/metrics`, `/predict`) and Vite (`HTTP 200`) endpoints, and passed **25/25** `pytest` tests (including autograd finite-difference chain-rule checks). Note: Interactive Chrome DevTools screenshot was skipped because Chrome remote debugging (`DevToolsActivePort`) was not enabled in the host browser.
 
 ## 2. Key Validation Metrics
 | Stage | Reference | Metric @ Final Time | Observed Value |
