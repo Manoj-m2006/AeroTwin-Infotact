@@ -217,10 +217,24 @@ export default function App() {
             <div className="label">Field Max ({fieldData?.unit})</div>
             <div className="value">{summaryStats.max.toFixed(2)}</div>
           </div>
-          {selectedExp === 'inverse3d' && currentExpMetrics?.h_estimated_w_m2k && (
+          {selectedExp === 'inverse3d' && currentExpMetrics?.alpha_estimated_m2_s && (
+            <>
+              <div className="metric-box">
+                <div className="label">
+                  Inverse α (True: {(currentExpMetrics.alpha_true_m2_s * 1e6).toFixed(3)} mm²/s)
+                </div>
+                <div className="value">{(currentExpMetrics.alpha_estimated_m2_s * 1e6).toFixed(3)} mm²/s</div>
+              </div>
+              <div className="metric-box">
+                <div className="label">Inverse α Rel Error</div>
+                <div className="value">{currentExpMetrics.alpha_rel_error_pct.toFixed(2)}%</div>
+              </div>
+            </>
+          )}
+          {selectedExp === 'heat1d' && currentExpMetrics?.seeds?.[0]?.lbfgs_metrics?.['1.0'] && (
             <div className="metric-box">
-              <div className="label">Inverse h_gas (True: {currentExpMetrics.h_true_w_m2k})</div>
-              <div className="value">{currentExpMetrics.h_estimated_w_m2k.toFixed(1)} W/m²K</div>
+              <div className="label">Rel L2 @ t*=1.0 (Seed 0)</div>
+              <div className="value">{currentExpMetrics.seeds[0].lbfgs_metrics['1.0'].rel_l2_pct.toFixed(2)}%</div>
             </div>
           )}
           {currentExpMetrics?.metrics?.['20.0s'] && (
