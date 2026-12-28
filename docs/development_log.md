@@ -1,8 +1,25 @@
 # AeroTwin Development Log
 
-## Sprint Setup & Work Package 1: Repository & Architecture Audit
-- Created development branch `feature/aerotwin-2-5-week-development` from `main` (`cd1f742`).
-- Added `fork` remote (`https://github.com/chethanone/AeroTwin-Infotact.git`) while keeping `origin` untouched.
-- Created Python 3.14 virtual environment (`.venv`) inheriting CUDA 12.6 PyTorch (`NVIDIA GeForce RTX 4050 Laptop GPU`).
-- Audited existing `pinn/day1_*.py` scripts, `PROGRESS.md`, and `requirements.txt`.
-- Established `README.md`, `docs/architecture.md`, `docs/mathematical_model.md`, and `docs/limitations.md`.
+## WP1: Repository & Architecture Audit
+- Created `feature/aerotwin-2-5-week-development` from `main` (`cd1f742`), added `fork` remote (`chethanone/AeroTwin-Infotact`).
+- Set up `.venv` (Python 3.14 + CUDA 12.6 PyTorch on RTX 4050) and updated `requirements.txt`.
+- Documented `docs/architecture.md`, `docs/mathematical_model.md`, and `docs/limitations.md`.
+
+## WP2–3: 1D Transient Heat PINN & Numerical Reference
+- Extracted `reference/heat1d_fd.py` (FTCS with `r < 0.5` guard + implicit Crank-Nicolson cross-check) and `eval/metrics.py`.
+- Implemented `pinn/heat1d.py` + `configs/heat1d.yaml` with checkpointing and multi-seed validation (0.12–0.20% Rel L2 at $t^*=1.0$).
+
+## WP4–5: 2D NACA 0012 Geometry & 2D Thermal PINN
+- Built `geometry/airfoil2d.py` (cosine-spaced NACA 0012 boundary, outward normals, interior sampler).
+- Built `reference/heat2d_fem.py` (Gmsh + `scikit-fem` Backward Euler FEM) and `pinn/heat2d.py` (0.94% Rel L2 at $t=20\ \text{s}$).
+
+## WP6–7: 3D Twisted Blade Geometry & Reference Data
+- Generated `data/geometry/blade.msh` (MSH v4.1) via `geometry/blade3d.py` with positive tetrahedral Jacobian check.
+- Solved 3D FEM (`case_001.npz`) and generated simulated `data/sensors/sensors.csv` (132 rows, `train`/`val`/`test` splits).
+
+## WP8–9: 3D Thermal PINN & Inverse Diffusivity Estimation
+- Implemented `pinn/heat3d.py` (2.74% Rel L2 at $t=20\ \text{s}$ vs 3D FEM) and `pinn/inverse_heat.py` (0.59% relative error on $\alpha$).
+
+## WP10–12: FastAPI Backend, Interactive 3D Dashboard & QA
+- Implemented `api/` (FastAPI + Pydantic + allowlisted checkpoint inference) and `web/` (React + Three.js + Plotly 3D dashboard).
+- Verified `vite build` and full `pytest` suite.
