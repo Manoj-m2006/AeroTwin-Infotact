@@ -1,0 +1,63 @@
+{
+  "name": "lbfgs_1d",
+  "description": "Two-stage Adam + L-BFGS refinement with 5x PDE collocation points",
+  "physics": {
+    "fo": 0.1,
+    "bi": 2.5,
+    "x_min": 0.0,
+    "x_max": 1.0,
+    "t_max": 1.0,
+    "gas_profile": "ramp",
+    "ramp_time": 0.1,
+    "sin_frequency": 1.0,
+    "right_bc": "neumann",
+    "right_bc_value": 0.0,
+    "right_bi": 0.0
+  },
+  "model": {
+    "width": 32,
+    "depth": 3,
+    "activation": "tanh",
+    "hard_ic": true,
+    "fourier_features": 0,
+    "fourier_scale": 1.0
+  },
+  "sampling": {
+    "strategy": "uniform",
+    "n_f": 2000,
+    "n_b": 256,
+    "n_ic": 256,
+    "n_pool": 8000,
+    "adaptive_fraction": 0.5,
+    "resample_every": 500,
+    "val_nx": 50,
+    "val_nt": 50,
+    "val_nb": 200
+  },
+  "training": {
+    "seed": 0,
+    "device": "auto",
+    "optimizer": "adam",
+    "steps": 8000,
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "scheduler": "none",
+    "scheduler_step_size": 2000,
+    "scheduler_gamma": 0.5,
+    "use_lbfgs": true,
+    "lbfgs_lr": 1.0,
+    "lbfgs_max_iter": 500,
+    "lbfgs_history_size": 50,
+    "lbfgs_n_f": 10000,
+    "log_every": 1000,
+    "eval_every": 1000,
+    "early_stop_loss": null,
+    "weights": {
+      "pde": 1.0,
+      "bc0": 1.0,
+      "bc1": 1.0,
+      "ic": 1.0
+    }
+  },
+  "eval_times": [0.1, 0.3, 0.6, 1.0]
+}
