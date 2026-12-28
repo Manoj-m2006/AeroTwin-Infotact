@@ -47,7 +47,8 @@ For constant, isotropic material properties and no internal heat generation, the
 \alpha = \frac{k}{\rho c_p}.
 ]
 
-Here, (T) is temperature, (k) is thermal conductivity, (ho) is density, (c_p) is specific heat capacity, and (alpha) is thermal diffusivity. The dimensional 2D/3D benchmark configurations use representative Inconel-718-like constant properties. PINNs minimize the governing-equation residual together with applicable initial- and boundary-condition residuals. Coordinate normalization is accounted for when differentiating with respect to physical coordinates.
+Here, (T) is temperature, (k) is thermal conductivity, (
+ho) is density, (c_p) is specific heat capacity, and (alpha) is thermal diffusivity. The dimensional 2D/3D benchmark configurations use representative Inconel-718-like constant properties. PINNs minimize the governing-equation residual together with applicable initial- and boundary-condition residuals. Coordinate normalization is accounted for when differentiating with respect to physical coordinates.
 
 See [docs/mathematical_model.md](docs/mathematical_model.md) for equations and assumptions and [docs/experimental_methodology.md](docs/experimental_methodology.md) for the experiment workflow.
 
@@ -171,16 +172,12 @@ npm run build
 
 1. **Synthetic data:** reference solutions and sensor readings are simulated, not collected from a physical engine.
 2. **Simplified geometry:** the current 3D blade is a simplified twisted NACA 0012-style geometry; internal cooling passages, film-cooling holes, and thermal barrier coatings are not represented.
-3. **Constant material properties:** (k), (ho), and (c_p) are treated as constant and isotropic rather than temperature-dependent.
+3. **Constant material properties:** (k), (
+ho), and (c_p) are treated as constant and isotropic rather than temperature-dependent.
 4. **Idealized boundary conditions:** convection and root conditions are simplified representations of the thermal environment.
 5. **Inverse-problem coverage:** the inverse study estimates a scalar diffusivity from a limited synthetic sensor arrangement; it does not establish robust recovery under real sensor, geometry, or boundary-condition uncertainty.
 
 See [docs/limitations.md](docs/limitations.md) for more detail.
-
-## Project report
-
-- [AeroTwin Internship Progress Report (PDF)](reports/AeroTwin_Internship_Progress_Report.pdf)
-- [AeroTwin Internship Progress Report (Markdown)](reports/AeroTwin_Internship_Progress_Report.md)
 
 ## Contributing
 
