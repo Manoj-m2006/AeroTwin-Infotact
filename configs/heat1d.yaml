@@ -1,0 +1,21 @@
+experiment: heat1d_baseline
+physics:
+  fo: 0.1
+  bi: 2.5
+  t_ramp: 0.1
+  eval_times: [0.1, 0.3, 0.6, 1.0]
+fd_reference:
+  nx: 201
+  nt: 10000
+model:
+  width: 32
+  depth: 3
+training:
+  seeds: [0, 1, 2]
+  adam_steps: 8000
+  lr: 0.001
+  n_f_adam: 2000
+  n_f_lbfgs: 10000
+  n_b: 256
+  lbfgs_max_iter: 500
+  lbfgs_history_size: 50
