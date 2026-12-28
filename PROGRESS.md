@@ -12,3 +12,14 @@
 - Achieved a relative L2 error of 0.9882%.
 - Successfully generated day1.png.
 - Verified that the error is below the 2% target.
+## Individual Progress - Athil (28 Dec 2026)
+
+- Developed a separate 1D PINN evaluation script.
+- Retrained the existing model for 8000 steps.
+- Calculated MAE, RMSE and relative L2 error.
+- Evaluated the model at t = 0.1, 0.3, 0.6 and 1.0.
+- Achieved relative L2 errors of 1.9344%, 0.2505%,
+  0.8238% and 0.9882%, respectively.
+- Verified that all four errors are below 2%.
+- Generated evaluation graphs and a CSV results file.
+- Preserved the original PINN implementation.
