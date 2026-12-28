@@ -12,8 +12,32 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from pinn.heat2d import Heat2DPINN, train_heat2d
+from pinn.heat2d import Heat2DPINN, grad as grad2d, train_heat2d
 from reference.heat2d_fem import solve_heat2d_fem
+
+
+def test_heat2d_autograd_matches_finite_difference() -> None:
+    """Verify Heat2DPINN y_norm scaling preserves exact autograd derivatives."""
+    torch.manual_seed(0)
+    model = Heat2DPINN(width=16, depth=2).double()
+    x = torch.tensor([[0.4]], dtype=torch.float64, requires_grad=True)
+    y = torch.tensor([[0.02]], dtype=torch.float64, requires_grad=True)
+    tau = torch.tensor([[0.5]], dtype=torch.float64, requires_grad=True)
+
+    theta = model(x, y, tau)
+    dy = grad2d(theta, y)
+    dyy = grad2d(dy, y).item()
+
+    eps = 1e-5
+    with torch.no_grad():
+        tp = model(x, y + eps, tau).item()
+        t0 = model(x, y, tau).item()
+        tm = model(x, y - eps, tau).item()
+    fd_dy = (tp - tm) / (2.0 * eps)
+    fd_dyy = (tp - 2.0 * t0 + tm) / (eps**2)
+
+    assert np.isclose(dy.item(), fd_dy, rtol=1e-4, atol=1e-6)
+    assert np.isclose(dyy, fd_dyy, rtol=1e-3, atol=1e-4)
 
 
 def test_heat2d_fem_physical_bounds() -> None:

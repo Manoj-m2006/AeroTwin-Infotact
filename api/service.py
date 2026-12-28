@@ -135,8 +135,8 @@ def predict_points(
         if time_s > 1.0:
             raise ValueError("For dimensionless heat1d, time_s must be in [0.0, 1.0].")
         pts = np.linspace(0.0, 1.0, 101)[:, None] if points is None else np.asarray(points, dtype=np.float32)
-        if pts.ndim != 2 or pts.shape[1] != 1:
-            raise ValueError("heat1d points must have shape (N, 1).")
+        if pts.ndim != 2 or pts.shape[1] != 1 or not np.isfinite(pts).all():
+            raise ValueError("heat1d points must have finite shape (N, 1).")
         x_t = torch.tensor(pts, dtype=torch.float32, device=device)
         t_t = torch.full_like(x_t, time_s)
         with torch.no_grad():
@@ -153,8 +153,8 @@ def predict_points(
             pts = ref["nodes_xyz"] if "nodes_xyz" in ref else ref["nodes_xy"]
         else:
             pts = np.asarray(points, dtype=np.float32)
-        if pts.ndim != 2 or pts.shape[1] != 2:
-            raise ValueError("heat2d points must have shape (N, 2).")
+        if pts.ndim != 2 or pts.shape[1] != 2 or not np.isfinite(pts).all():
+            raise ValueError("heat2d points must have finite shape (N, 2).")
         x_t = torch.tensor(pts[:, 0:1] / chord, dtype=torch.float32, device=device)
         y_t = torch.tensor(pts[:, 1:2] / chord, dtype=torch.float32, device=device)
         tau_t = torch.full_like(x_t, min(max(time_s / t_max_s, 0.0), 1.0))
@@ -173,8 +173,8 @@ def predict_points(
             pts = ref["nodes_xyz"]
         else:
             pts = np.asarray(points, dtype=np.float32)
-        if pts.ndim != 2 or pts.shape[1] != 3:
-            raise ValueError("heat3d points must have shape (N, 3).")
+        if pts.ndim != 2 or pts.shape[1] != 3 or not np.isfinite(pts).all():
+            raise ValueError("heat3d points must have finite shape (N, 3).")
         x_t = torch.tensor(pts[:, 0:1] / l_ref, dtype=torch.float32, device=device)
         y_t = torch.tensor(pts[:, 1:2] / l_ref, dtype=torch.float32, device=device)
         z_t = torch.tensor(pts[:, 2:3] / l_ref, dtype=torch.float32, device=device)
