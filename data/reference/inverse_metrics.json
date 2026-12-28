@@ -1,0 +1,20 @@
+{
+  "parameter": "thermal_diffusivity_m2_s",
+  "alpha_true_m2_s": 3.1998652688307863e-06,
+  "alpha_init_m2_s": 1.6e-06,
+  "alpha_estimated_m2_s": 3.1808367566554807e-06,
+  "alpha_rel_error_pct": 0.5946660429943192,
+  "val_sensor_metrics": {
+    "mae": 35.825836181640625,
+    "rmse": 60.35914546675803,
+    "max_ae": 170.76666259765625,
+    "rel_l2_pct": 9.40428625885646
+  },
+  "test_sensor_metrics": {
+    "mae": 23.293074174360797,
+    "rmse": 30.42807609438383,
+    "max_ae": 58.412933349609375,
+    "rel_l2_pct": 5.757413050924888
+  },
+  "is_simulated_sensors": true
+}
