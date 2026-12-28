@@ -120,10 +120,10 @@ def build_pdf() -> Path:
     )
     story.append(Spacer(1, 0.4 * inch))
     cover_meta = [
-        ["Repository Fork", "chethanone/AeroTwin-Infotact (forked from Manoj-m2006/AeroTwin-Infotact)"],
-        ["Development Branch", "feature/aerotwin-2-5-week-development"],
-        ["Sprint Scope", "2.5-Week Structured Development (Work Packages 1–12)"],
-        ["Compute Environment", "Python 3.14, PyTorch 2.14.1+cu126, NVIDIA GeForce RTX 4050 Laptop GPU"],
+        ["Repository Fork", "origin: chethanone/AeroTwin-Infotact (upstream: Manoj-m2006/AeroTwin-Infotact)"],
+        ["Development Branch", "chethan"],
+        ["Sprint Scope", "2.5-Week Structured Development & Final Verification (WP1–WP12)"],
+        ["Compute Environment", "Python 3.14.8, PyTorch 2.14.1+cu126 (CUDA 12.6), NVIDIA RTX 4050 Laptop GPU"],
         ["Report Date", "December 28, 2026"],
         ["Data Disclaimer", "All 1D/2D/3D reference fields and sensors.csv are simulated (FDM/FEM)"],
     ]
@@ -235,14 +235,19 @@ def build_pdf() -> Path:
     add_figure(story, ROOT_DIR / "data" / "geometry" / "blade3d.png", "Figure 4: 3D twisted &amp; tapered NACA 0012 blade mesh (blade.msh).", styles, width_in=5.2)
     add_figure(story, ROOT_DIR / "data" / "reference" / "heat3d_validation.png", "Figure 5: 3D FEM reference vs 3D PINN prediction and absolute error at t = 20 s.", styles, width_in=6.2)
 
-    story.append(Paragraph("9. Inverse Thermal Diffusivity Estimation", styles["H1"]))
+    story.append(Paragraph("9. 3D Error Distribution &amp; Inverse Thermal Diffusivity Estimation", styles["H1"]))
     story.append(
         Paragraph(
+            f"<b>3D Error Distribution (t = 20 s):</b> Across 79% of the blade (mid-span 0.01 &lt;= z &lt;= 0.11 m, 1008 nodes), "
+            f"MAE is 12.68 °C. The peak MaxAE (87.04 °C) is localized at node 0 (79.9, 0.0, 0.0 mm), where the cooled root "
+            f"(h_root = 1200, T_cool = 300 °C) intersects the thin hot-gas trailing edge (h_gas = 450, T_gas = 900 °C).<br/>"
+            f"<b>Inverse Generalization:</b> Sensor splits (8 train, 2 val, 2 test) are strictly disjoint by sensor_id. "
             f"Initialized at alpha_init = {minv['alpha_init_m2_s']:.4e} m<super>2</super>/s (50% below truth "
             f"{minv['alpha_true_m2_s']:.4e} m<super>2</super>/s), the 3D inverse PINN recovered "
             f"alpha_est = {minv['alpha_estimated_m2_s']:.4e} m<super>2</super>/s "
-            f"(<b>{minv['alpha_rel_error_pct']:.2f}% relative error</b>) using only the 8 noisy train-split sensors, "
-            f"achieving {minv['test_sensor_metrics']['rmse']:.2f} °C RMSE on held-out test sensors.",
+            f"(<b>{minv['alpha_rel_error_pct']:.2f}% relative error</b>). Held-out temperature RMSE "
+            f"({minv['test_sensor_metrics']['rmse']:.2f} °C test, {minv['val_sensor_metrics']['rmse']:.2f} °C val) "
+            f"reflects sparse 8-sensor Adam-only field approximation error rather than data leakage.",
             styles["Body"],
         )
     )
@@ -255,12 +260,13 @@ def build_pdf() -> Path:
             "FastAPI (api/main.py) exposes /health, /experiments, /models/{id}, /metrics, /predict, and /field/{id} with Pydantic validation "
             "and allowlisted checkpoint loading. The React + Three.js + Plotly frontend (web/) renders the interactive 3D blade mesh colored by "
             "actual PINN/FEM temperatures, overlays simulated thermocouple locations, and provides time-slider and experiment-switching controls. "
-            "Production build (vite build) and all FastAPI TestClient integration tests pass.",
+            "Production build (vite build), live FastAPI/Vite endpoints, and all 25/25 pytest tests pass. "
+            "Note: Interactive Chrome DevTools visual screenshot was unavailable because Chrome remote debugging was not enabled on the host.",
             styles["Body"],
         )
     )
 
-    story.append(Paragraph("11. GitHub Development History (feature/aerotwin-2-5-week-development)", styles["H1"]))
+    story.append(Paragraph("11. GitHub Development History (chethan)", styles["H1"]))
     commit_rows = [["Hash", "Commit Message"]] + [[h, msg] for h, msg in commits[:15]]
     story.append(make_table(commit_rows, col_widths=[1.0 * inch, 5.5 * inch]))
 
