@@ -1,132 +1,191 @@
-# AeroTwin — Physics-Informed Neural Network for Turbine Blade Heat Prediction
+# AeroTwin — PINN-Based Thermal Digital Twin for Gas-Turbine Blades
 
-**AeroTwin** is a scientific machine learning project for predicting transient temperature distributions in turbine blade geometries using Physics-Informed Neural Networks (PINNs).
+AeroTwin is a research prototype for predicting transient temperature fields in simplified gas-turbine blade geometries. It combines **physics-informed neural networks (PINNs)**, independent numerical reference solvers, an inverse thermal-diffusivity experiment, a FastAPI inference service, and an interactive React dashboard.
 
-On this branch (`chethan` in `Manoj-m2006/AeroTwin-Infotact`), the implemented codebase covers **Day 1: 1D Transient Heat Conduction PINN** and its multi-seed Adam / L-BFGS optimization experiments, validated against an explicit finite-difference (FD) reference solver. The remaining directories (`api/`, `configs/`, `data/`, `eval/`, `geometry/`, `reference/`, `tests/`, `web/`) are currently structured placeholders for subsequent stages.
+> [!IMPORTANT]
+> **Research scope:** reference fields and sensor readings in this repository are simulated using numerical FDM/FEM workflows and synthetic sensor noise. They are **not** measurements from a physical turbine or engine test rig. Results are benchmark results for the documented numerical cases, not certification or proof of real-engine performance.
 
-> **Note:** All reference temperature profiles in these experiments are generated numerically by the 1D finite-difference solver (`solve_fd`), not from physical turbine test-rig measurements.
+## Project highlights
 
----
+- **1D transient heat conduction:** dimensionless PINN benchmark compared with an explicit FTCS finite-difference reference.
+- **2D airfoil thermal model:** NACA 0012 cross-section PINN compared with an independent finite-element reference.
+- **3D blade thermal model:** PINN for a simplified twisted blade compared with an independent FEM reference.
+- **Inverse experiment:** estimation of scalar thermal diffusivity from synthetic, noisy sensor observations.
+- **API and dashboard:** FastAPI exposes experiment metadata, field comparisons, and point predictions; a React/Vite dashboard visualizes results and 3D geometry.
+- **Tests and reports:** automated tests, experiment configurations, validation metrics, technical notes, and an internship progress report.
 
-## Governing Physics (1D Dimensionless Formulation)
-
-For constant, isotropic thermal properties with no internal heat generation, the 1D transient heat conduction equation in dimensionless form on $(x, t) \in [0, 1] \times [0, 1]$ is:
-
-$$\frac{\partial \theta}{\partial t} = \text{Fo} \frac{\partial^2 \theta}{\partial x^2}$$
-
-with parameters configured in [`pinn/day1_heat1d.py`](pinn/day1_heat1d.py):
-- **Fourier number:** $\text{Fo} = 0.1$
-- **Biot number:** $\text{Bi} = 2.5$
-
-### Initial & Boundary Conditions
-- **Initial Condition ($t = 0$):** $\theta(x, 0) = 0$, enforced identically (hard constraint) via the network ansatz:
-  $$\theta(x, t) = t \cdot \mathcal{N}_\theta(x, t)$$
-- **Left Boundary ($x = 0$, Convective Robin BC):**
-  $$-\frac{\partial \theta}{\partial x} + \text{Bi}\,\bigl(\theta - g(t)\bigr) = 0, \qquad g(t) = \min\!\left(\frac{t}{0.1},\, 1.0\right)$$
-  representing a ramped hot-gas temperature up to $t = 0.1$.
-- **Right Boundary ($x = 1$, Insulated Neumann BC):**
-  $$\frac{\partial \theta}{\partial x} = 0$$
-
----
-
-## Numerical Reference Solver
-
-An independent explicit **Forward-Time Central-Space (FTCS)** finite-difference solver (`solve_fd` in [`pinn/day1_heat1d.py`](pinn/day1_heat1d.py)) provides the reference solution:
-- Grid resolution: $n_x = 201$ spatial nodes, $n_t = 10000$ time steps.
-- Explicit stability guard enforced before time-stepping:
-  $$r = \frac{\text{Fo}\,\Delta t}{\Delta x^2} < 0.5$$
-- Ghost-point discretizations at $x = 0$ (Robin BC) and $x = 1$ (insulated Neumann BC).
-
----
-
-## Repository Structure (Current `chethan` Branch)
+## Repository structure
 
 ```text
 AeroTwin-Infotact/
-├── api/.gitkeep
-├── configs/.gitkeep
+├── api/            # FastAPI app, schemas, and inference service
+├── configs/        # YAML configurations for 1D, 2D, and 3D experiments
 ├── data/
-│   ├── geometry/.gitkeep
-│   ├── reference/.gitkeep
-│   └── sensors/.gitkeep
-├── eval/__init__.py
-├── geometry/__init__.py
-├── pinn/
-│   ├── __init__.py
-│   ├── day1_heat1d.py            # Baseline 1D HeatPINN (Adam) + FTCS reference solver
-│   ├── day1_seeds.py             # Multi-seed Adam experiment
-│   ├── day1_seeds_lbfgs.py       # Multi-seed Adam + L-BFGS (2,000 PDE points)
-│   ├── day1_seeds_lbfgs_v2.py    # Multi-seed Adam + L-BFGS V2 (10,000 PDE points)
-│   └── day1_diagnose.py          # Train vs fixed-validation physics loss diagnostics
-├── reference/__init__.py
-├── tests/__init__.py
-├── web/.gitkeep
-├── day1.png                      # Baseline 1D PINN vs FD profiles & training loss
-├── day1_lbfgs_cpu.png            # Multi-seed Adam vs Adam+L-BFGS (V1) at t = 1.0
-├── day1_lbfgs_v2_cpu.png         # Multi-seed Adam vs Adam+L-BFGS (V2, 5x collocation)
-├── identity_test.txt
-├── PROGRESS.md
-└── requirements.txt
+│   ├── checkpoints/  # Trained model checkpoints
+│   ├── geometry/     # Airfoil data, blade mesh, and geometry images
+│   ├── reference/    # Simulated FDM/FEM fields and metrics
+│   └── sensors/      # Synthetic sensor observations
+├── docs/           # Architecture, equations, methodology, results, limitations
+├── eval/           # Evaluation metrics
+├── geometry/       # 2D airfoil and 3D blade geometry utilities
+├── pinn/           # Forward and inverse PINN implementations
+├── reference/      # Independent finite-difference and finite-element solvers
+├── reports/        # Internship report (Markdown, PDF, and generator)
+├── tests/          # Automated tests
+└── web/            # React + Vite dashboard, Three.js viewer, Plotly charts
 ```
 
----
+## Governing physics
 
-## Experiment Descriptions
+For constant, isotropic material properties and no internal heat generation, the model uses the transient heat equation:
 
-1. **Baseline 1D Heat PINN ([`pinn/day1_heat1d.py`](pinn/day1_heat1d.py)):**
-   - Architecture: 3-layer MLP (`width = 32`, `depth = 3`, `tanh` activations) with hard IC $\theta(x,t) = t \cdot \text{net}(x,t)$.
-   - Training: 8,000 Adam steps (`lr = 1e-3`), `n_f = 2000` interior collocation points, `n_b = 256` boundary points per side, `seed = 42`.
-   - Evaluates relative $L_2$ error at $t = 1.0$ and plots profiles at $t \in \{0.1, 0.3, 0.6, 1.0\}$.
+[
+\rho c_p \frac{\partial T}{\partial t} = \nabla \cdot (k \nabla T),
+\qquad
+\frac{\partial T}{\partial t} = \alpha \nabla^2 T,
+\qquad
+\alpha = \frac{k}{\rho c_p}.
+]
 
-2. **Multi-Seed Adam & L-BFGS Studies ([`pinn/day1_seeds.py`](pinn/day1_seeds.py), [`pinn/day1_seeds_lbfgs.py`](pinn/day1_seeds_lbfgs.py), [`pinn/day1_seeds_lbfgs_v2.py`](pinn/day1_seeds_lbfgs_v2.py)):**
-   - Evaluates seeds `{0, 1, 2}` at $t \in \{0.1, 0.3, 0.6, 1.0\}$ against the FD reference.
-   - Compares Adam-only vs Adam + `LBFGS` (`max_iter = 500`, `history_size = 50`, `strong_wolfe` line search).
-   - V2 increases the fixed L-BFGS PDE collocation batch by $5\times$ (`n_f_lbfgs = 10000`) while monitoring fixed-validation physics losses (`50 × 50` interior grid, `200` points per boundary).
+Here, (T) is temperature, (k) is thermal conductivity, (ho) is density, (c_p) is specific heat capacity, and (alpha) is thermal diffusivity. The dimensional 2D/3D benchmark configurations use representative Inconel-718-like constant properties. PINNs minimize the governing-equation residual together with applicable initial- and boundary-condition residuals. Coordinate normalization is accounted for when differentiating with respect to physical coordinates.
 
-3. **Physics Loss Diagnostics ([`pinn/day1_diagnose.py`](pinn/day1_diagnose.py)):**
-   - Prints PDE, left Robin BC, and right Neumann BC losses on both the L-BFGS training batch and the fixed validation grid before and after L-BFGS refinement to detect overfitting.
+See [docs/mathematical_model.md](docs/mathematical_model.md) for equations and assumptions and [docs/experimental_methodology.md](docs/experimental_methodology.md) for the experiment workflow.
 
----
+## Validation snapshot
 
-## Generated Result Plots
+These are the documented benchmark results at the stated evaluation times. Relative L2 error is a percentage.
 
-### Baseline 1D PINN vs Finite Difference (`day1.png`)
-![Baseline 1D Heat PINN vs FD](day1.png)
+| Experiment | Numerical reference | Evaluation | Reported result |
+|---|---|---:|---:|
+| 1D transient heat PINN | FTCS finite difference | (t^*=1.0), 3 seeds | 0.1303%, 0.1206%, 0.1980% relative L2 |
+| 2D NACA 0012 PINN | scikit-fem FEM | (t=20) s | 0.9375% relative L2; MAE 4.86 °C |
+| 3D twisted-blade PINN | scikit-fem FEM | (t=20) s | 2.7402% relative L2; MAE 14.38 °C |
+| Inverse thermal diffusivity | Synthetic sensor data | Disjoint sensor-ID split | Estimated (3.1808\times10^{-6}) m²/s; 0.59% relative error |
 
-### Multi-Seed Adam vs Adam + L-BFGS (`day1_lbfgs_cpu.png`)
-![Multi-seed Adam vs Adam+L-BFGS](day1_lbfgs_cpu.png)
+The metrics apply only to the saved synthetic benchmark cases and configurations. They do not guarantee accuracy for other geometries, materials, boundary conditions, or physical operating conditions. The 3D field has localized high errors near sharp boundary-condition transitions, and the inverse experiment has larger held-out temperature errors at sparsely observed locations.
 
-### Multi-Seed Adam vs Adam + L-BFGS V2 — 5x Collocation (`day1_lbfgs_v2_cpu.png`)
-![Multi-seed Adam vs Adam+L-BFGS V2](day1_lbfgs_v2_cpu.png)
+See [docs/validation_results.md](docs/validation_results.md) for complete tables and error analysis.
 
----
+## Requirements
 
-## Setup & Execution Commands
+- Python version supported by the installed PyTorch and scientific Python packages.
+- Git.
+- Node.js and npm for the web dashboard.
+- An NVIDIA GPU with a compatible CUDA-enabled PyTorch build is optional. CPU execution is possible but training may be substantially slower.
 
-### 1. Install Dependencies
-From [`requirements.txt`](requirements.txt) (`torch`, `numpy`, `matplotlib`):
+Python dependencies are listed in [requirements.txt](requirements.txt). PyTorch installation can vary by operating system, Python version, and CUDA runtime. If pip cannot resolve a compatible build, install PyTorch for your machine using the official [PyTorch installation selector](https://pytorch.org/get-started/locally/) first, then install the remaining project dependencies.
+
+## Setup — Windows PowerShell
+
+Run from the repository root:
 
 ```powershell
-python -m venv .venv
+# Create and activate a virtual environment
+py -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+
+# Install dependencies
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+
+# Run the automated test suite
+python -m pytest -v
 ```
 
-### 2. Run 1D PINN Experiments
+For other shells, activate the virtual environment using the command appropriate for that shell. If you already have a working project environment, keep it rather than recreating it unnecessarily.
+
+## Run the application
+
+Start the API from the repository root:
+
 ```powershell
-python pinn/day1_heat1d.py
-python pinn/day1_seeds.py
-python pinn/day1_seeds_lbfgs.py
-python pinn/day1_seeds_lbfgs_v2.py
-python pinn/day1_diagnose.py
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
-See [`PROGRESS.md`](PROGRESS.md) for the Day 1 checklist.
+API documentation:
 
----
+- Swagger UI: http://127.0.0.1:8000/docs
+- ReDoc: http://127.0.0.1:8000/redoc
+- Health check: http://127.0.0.1:8000/health
 
-## Known Limitations
+In a **second terminal**, start the dashboard:
 
-- **1D Dimensionless Scope Only:** Only the 1D dimensionless slab problem is implemented on this branch; 2D airfoil, 3D blade geometry/FEM, inverse parameter estimation, FastAPI backend, and 3D dashboard are not yet present in this branch.
-- **Constant Dimensionless Parameters:** Fixed $\text{Fo} = 0.1$ and $\text{Bi} = 2.5$ with no temperature-dependent material properties.
-- **Simulated Reference:** Validation compares against the 1D explicit FTCS finite-difference solver rather than experimental thermocouple data.
+```powershell
+cd web
+npm install
+npm run dev
+```
+
+Open the local URL printed by Vite (normally http://localhost:5173).
+
+To create and preview a production frontend build:
+
+```powershell
+cd web
+npm run build
+npm run preview
+```
+
+## API overview
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/health` | API/device status and available experiment IDs |
+| GET | `/experiments` | List experiment summaries |
+| GET | `/models/{experiment_id}` | Metadata and metrics for one experiment |
+| GET | `/metrics` | Metrics for available benchmark experiments |
+| GET | `/field/{experiment_id}?time_s=20` | PINN and reference field values at a selected time |
+| POST | `/predict` | Predict temperatures at supplied coordinates |
+
+Point prediction supports experiment IDs `heat1d`, `heat2d`, and `heat3d`. The request schema accepts a time in seconds and optional coordinate points; coordinate dimensionality depends on the selected experiment. Use the interactive Swagger documentation for exact request and response schemas.
+
+Example health check in PowerShell:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/health
+```
+
+## Reproducibility and development
+
+- Experiment hyperparameters and physical settings are stored in `configs/`.
+- Model checkpoints and reference data used by the dashboard are stored under `data/`.
+- Independent reference solvers are separated from PINN implementations under `reference/`.
+- Automated regression and API tests are under `tests/`.
+- Validation outputs and known limitations are documented under `docs/`.
+
+Run tests:
+
+```powershell
+python -m pytest -v
+```
+
+Build the frontend:
+
+```powershell
+cd web
+npm run build
+```
+
+## Limitations
+
+1. **Synthetic data:** reference solutions and sensor readings are simulated, not collected from a physical engine.
+2. **Simplified geometry:** the current 3D blade is a simplified twisted NACA 0012-style geometry; internal cooling passages, film-cooling holes, and thermal barrier coatings are not represented.
+3. **Constant material properties:** (k), (ho), and (c_p) are treated as constant and isotropic rather than temperature-dependent.
+4. **Idealized boundary conditions:** convection and root conditions are simplified representations of the thermal environment.
+5. **Inverse-problem coverage:** the inverse study estimates a scalar diffusivity from a limited synthetic sensor arrangement; it does not establish robust recovery under real sensor, geometry, or boundary-condition uncertainty.
+
+See [docs/limitations.md](docs/limitations.md) for more detail.
+
+## Project report
+
+- [AeroTwin Internship Progress Report (PDF)](reports/AeroTwin_Internship_Progress_Report.pdf)
+- [AeroTwin Internship Progress Report (Markdown)](reports/AeroTwin_Internship_Progress_Report.md)
+
+## Contributing
+
+Use a dedicated feature branch for changes. Keep experiment configurations, code, tests, and reported metrics consistent. Run relevant tests and the frontend build before opening a pull request. Never describe simulated benchmark results as physical turbine measurements.
+
+## License
+
+No license file is currently included. Unless the repository owner adds a license, the project should be treated as **all rights reserved**; reuse and redistribution are not automatically permitted.
