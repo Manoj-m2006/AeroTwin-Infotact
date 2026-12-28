@@ -34,8 +34,29 @@ Evaluated against 3D `scikit-fem` Backward Euler FEM (`case_001.npz`, 1273 nodes
 Physics residuals on held-out 3D collocation/boundary points:
 - Total Physics MSE: `8.070e-02` (PDE MSE: `2.292e-02`, Gas BC MSE: `5.201e-02`, Root BC MSE: `5.772e-03`, IC MSE: `0.0` via hard IC).
 
+### 3D Spatial Error-Distribution Diagnostic ($t = 20.0\ \text{s}$)
+Inspecting all 1273 volume nodes in `case_001.npz` reveals where errors concentrate:
+
+| Blade Region | Node Count | MAE ($^\circ\text{C}$) | MaxAE ($^\circ\text{C}$) | Physical Cause |
+|---|---:|---:|---:|---|
+| Root ($z < 0.01\ \text{m}$) | 160 | 12.91 | 87.04 | Cooled root ($h=1200$) meets hot gas ($h=450$) |
+| Mid-span ($0.01 \le z \le 0.11\ \text{m}$) | 1008 | **12.68** | 47.08 | Smooth interior/surface conduction |
+| Tip ($z > 0.11\ \text{m}$) | 105 | 32.95 | 49.90 | Flat tip cap BC transition |
+| Leading Edge ($x < 0.01\ \text{m}$) | 146 | 14.81 | 39.39 | Curved high-flux stagnation zone |
+| Trailing Edge ($x > 0.06\ \text{m}$) | 179 | 17.90 | 87.04 | Thin-wedge geometry + root corner |
+
+The single maximum error (`87.04 °C`) occurs at node `0` (`xyz = (79.9, 0.0, 0.0) mm`), where the cooled root boundary ($T_{\text{cool}} = 300\ ^\circ\text{C}$) directly intersects the thin trailing edge ($T_{\text{gas}} = 900\ ^\circ\text{C}$), creating a sharp boundary-condition corner singularity. Across 79% of the blade (mid-span), MAE is `12.68 °C`.
+
 ## 4. 3D Inverse Thermal Diffusivity Estimation (`pinn/inverse_heat.py`)
-- Ground truth $\alpha_{\text{true}} = 3.1999 \times 10^{-6}\ \text{m}^2/\text{s}$
-- Initial guess $\alpha_{\text{init}} = 1.6000 \times 10^{-6}\ \text{m}^2/\text{s}$ (50% error)
-- Estimated $\alpha_{\text{est}} = 3.1808 \times 10^{-6}\ \text{m}^2/\text{s}$ (**0.59% relative error**)
-- Held-out `test` sensor RMSE: `30.43 °C` (MAE: `23.29 °C`)
+- **Sensor Splits (Disjoint by `sensor_id`, no leakage):**
+  - `train` (8 sensors: `S01, S02, S03, S06, S07, S08, S09, S11`, 88 rows)
+  - `val` (2 sensors: `S04` mid-span, `S12` blade tip, 22 rows)
+  - `test` (2 sensors: `S05` mid-span, `S10` upper span, 22 rows)
+- **Parameter Estimation Accuracy:**
+  - Ground truth $\alpha_{\text{true}} = 3.1999 \times 10^{-6}\ \text{m}^2/\text{s}$
+  - Initial guess $\alpha_{\text{init}} = 1.6000 \times 10^{-6}\ \text{m}^2/\text{s}$ (50% below truth)
+  - Estimated $\alpha_{\text{est}} = 3.1808 \times 10^{-6}\ \text{m}^2/\text{s}$ (**0.59% relative error**)
+- **Held-Out Temperature Prediction Accuracy:**
+  - `test` sensors: RMSE `30.43 °C`, MAE `23.29 °C`, MaxAE `58.41 °C` (Rel L2 `5.76%`)
+  - `val` sensors: RMSE `60.36 °C`, MAE `35.83 °C`, MaxAE `170.77 °C` (Rel L2 `9.40%`, driven by tip sensor `S12` at $z=120\ \text{mm}$)
+- **Generalization Finding:** $\alpha$ is globally identifiable from the PDE residual $\partial \theta / \partial \tau = \text{Fo}\,\nabla^2\theta$ during transient heating ($\partial T / \partial t > 0$), yielding 0.59% parameter error; however, sparse 8-sensor supervision with Adam-only optimization leaves ~30–60 °C field prediction error at unsensed tip/corner locations.

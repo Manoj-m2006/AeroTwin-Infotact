@@ -1,8 +1,8 @@
 # AeroTwin Development Log
 
 ## WP1: Repository & Architecture Audit
-- Created `feature/aerotwin-2-5-week-development` from `main` (`cd1f742`), added `fork` remote (`chethanone/AeroTwin-Infotact`).
-- Set up `.venv` (Python 3.14 + CUDA 12.6 PyTorch on RTX 4050) and updated `requirements.txt`.
+- Created initial development branch `feature/aerotwin-2-5-week-development` from `main` (`cd1f742`), later branched to `chethan` with `origin` pointing to `chethanone/AeroTwin-Infotact.git` and `upstream` pointing to `Manoj-m2006/AeroTwin-Infotact.git`.
+- Set up `.venv` (Python 3.14.8 + CUDA 12.6 PyTorch 2.14.1+cu126 on NVIDIA RTX 4050) and updated `requirements.txt`.
 - Documented `docs/architecture.md`, `docs/mathematical_model.md`, and `docs/limitations.md`.
 
 ## WP2–3: 1D Transient Heat PINN & Numerical Reference
@@ -20,6 +20,7 @@
 ## WP8–9: 3D Thermal PINN & Inverse Diffusivity Estimation
 - Implemented `pinn/heat3d.py` (2.74% Rel L2 at $t=20\ \text{s}$ vs 3D FEM) and `pinn/inverse_heat.py` (0.59% relative error on $\alpha$).
 
-## WP10–12: FastAPI Backend, Interactive 3D Dashboard & QA
+## WP10–12: FastAPI Backend, Interactive 3D Dashboard & Final Verification
 - Implemented `api/` (FastAPI + Pydantic + allowlisted checkpoint inference) and `web/` (React + Three.js + Plotly 3D dashboard).
-- Verified `vite build` and full `pytest` suite.
+- Verified `vite build`, live FastAPI/Vite endpoints, and passed 25/25 `pytest` tests (including autograd finite-difference chain-rule checks).
+- Conducted 3D error-distribution diagnostic (identifying the cooled-root/trailing-edge corner as the MaxAE source) and inverse-problem generalization audit on `chethan`.

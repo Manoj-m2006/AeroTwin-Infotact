@@ -12,8 +12,9 @@
 
 ## Environment Setup & Startup
 
-### 1. Python Environment
+### 1. Python Environment (Python 3.14.8, PyTorch 2.14.1+cu126)
 ```powershell
+git checkout chethan
 py -3.14 -m venv .venv --system-site-packages
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
