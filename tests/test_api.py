@@ -87,3 +87,10 @@ def test_field_heat1d_and_heat3d_and_metrics() -> None:
     )
     assert p3.status_code == 200
     assert 300.0 <= p3.json()["predictions"][0] <= 900.0
+
+    ts3 = client.get("/timeseries/heat3d?node_index=10")
+    assert ts3.status_code == 200
+    ts_body = ts3.json()
+    assert len(ts_body["times"]) == 21
+    assert len(ts_body["pinn_values"]) == 21
+    assert len(ts_body["reference_values"]) == 21

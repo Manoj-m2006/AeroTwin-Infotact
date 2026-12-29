@@ -258,3 +258,104 @@ def get_field_comparison(experiment_id: str, time_s: float) -> dict[str, Any]:
         }
 
     raise KeyError(f"Unsupported experiment_id: {experiment_id}")
+
+
+def get_location_timeseries(experiment_id: str, node_index: int = 0) -> dict[str, Any]:
+    """Return PINN and reference temperature vs time at a specific mesh/grid node."""
+    model, cfg = load_model_and_config(experiment_id)
+    device = get_device()
+
+    if experiment_id == "heat1d":
+        x_fd, t_fd, theta_fd = solve_heat1d_fd()
+        idx = int(np.clip(node_index, 0, len(x_fd) - 1))
+        step_ids = np.linspace(0, len(t_fd) - 1, 21, dtype=int)
+        t_sample = t_fd[step_ids]
+        x_val = float(x_fd[idx])
+        x_t = torch.full((len(t_sample), 1), x_val, dtype=torch.float32, device=device)
+        t_t = torch.tensor(t_sample, dtype=torch.float32, device=device).unsqueeze(1)
+        with torch.no_grad():
+            pinn_vals = model(x_t, t_t).cpu().numpy().squeeze(-1).tolist()
+        ref_vals = theta_fd[step_ids, idx].tolist()
+        err_vals = [abs(p - r) for p, r in zip(pinn_vals, ref_vals)]
+        return {
+            "experiment_id": "heat1d",
+            "location_label": f"Node {idx} (x*={x_val:.3f})",
+            "coordinates": [x_val],
+            "unit": "dimensionless_theta",
+            "is_simulated": True,
+            "times": t_sample.tolist(),
+            "pinn_values": [float(v) for v in pinn_vals],
+            "reference_values": [float(v) for v in ref_vals],
+            "abs_error": [float(v) for v in err_vals],
+        }
+
+    if experiment_id == "heat2d":
+        ref = np.load(ROOT_DIR / "data" / "reference" / "heat2d_fem_ref.npz")
+        nodes_xy = ref["nodes_xy"]
+        times_s = ref["times_s"]
+        idx = int(np.clip(node_index, 0, len(nodes_xy) - 1))
+        step_ids = np.linspace(0, len(times_s) - 1, 21, dtype=int)
+        t_sample = times_s[step_ids]
+
+        chord = float(cfg["geometry"]["chord_m"])
+        t0_c = float(cfg["physics"]["t0_c"])
+        t_gas_max_c = float(cfg["physics"]["t_gas_max_c"])
+        t_max_s = float(cfg["physics"]["t_max_s"])
+
+        pt = nodes_xy[idx]
+        x_t = torch.full((len(t_sample), 1), float(pt[0] / chord), dtype=torch.float32, device=device)
+        y_t = torch.full((len(t_sample), 1), float(pt[1] / chord), dtype=torch.float32, device=device)
+        tau_t = torch.tensor(t_sample / t_max_s, dtype=torch.float32, device=device).unsqueeze(1)
+        with torch.no_grad():
+            theta = model(x_t, y_t, tau_t).cpu().numpy().squeeze(-1)
+        pinn_vals = (t0_c + (t_gas_max_c - t0_c) * theta).tolist()
+        ref_vals = ref["temp_c"][step_ids, idx].tolist()
+        err_vals = [abs(p - r) for p, r in zip(pinn_vals, ref_vals)]
+        return {
+            "experiment_id": "heat2d",
+            "location_label": f"Node {idx} ({pt[0]*1000:.1f}, {pt[1]*1000:.1f}) mm",
+            "coordinates": [float(pt[0]), float(pt[1])],
+            "unit": "degC",
+            "is_simulated": True,
+            "times": t_sample.tolist(),
+            "pinn_values": [float(v) for v in pinn_vals],
+            "reference_values": [float(v) for v in ref_vals],
+            "abs_error": [float(v) for v in err_vals],
+        }
+
+    if experiment_id == "heat3d":
+        ref = np.load(ROOT_DIR / "data" / "reference" / "case_001.npz")
+        nodes_xyz = ref["nodes_xyz"]
+        times_s = ref["times_s"]
+        idx = int(np.clip(node_index, 0, len(nodes_xyz) - 1))
+        step_ids = np.linspace(0, len(times_s) - 1, 21, dtype=int)
+        t_sample = times_s[step_ids]
+
+        l_ref = float(cfg["geometry"]["chord_root_m"])
+        t0_c = float(cfg["physics"]["t0_c"])
+        t_gas_max_c = float(cfg["physics"]["t_gas_max_c"])
+        t_max_s = float(cfg["physics"]["t_max_s"])
+
+        pt = nodes_xyz[idx]
+        x_t = torch.full((len(t_sample), 1), float(pt[0] / l_ref), dtype=torch.float32, device=device)
+        y_t = torch.full((len(t_sample), 1), float(pt[1] / l_ref), dtype=torch.float32, device=device)
+        z_t = torch.full((len(t_sample), 1), float(pt[2] / l_ref), dtype=torch.float32, device=device)
+        tau_t = torch.tensor(t_sample / t_max_s, dtype=torch.float32, device=device).unsqueeze(1)
+        with torch.no_grad():
+            theta = model(x_t, y_t, z_t, tau_t).cpu().numpy().squeeze(-1)
+        pinn_vals = (t0_c + (t_gas_max_c - t0_c) * theta).tolist()
+        ref_vals = ref["temp_c"][step_ids, idx].tolist()
+        err_vals = [abs(p - r) for p, r in zip(pinn_vals, ref_vals)]
+        return {
+            "experiment_id": "heat3d",
+            "location_label": f"Node {idx} ({pt[0]*1000:.1f}, {pt[1]*1000:.1f}, {pt[2]*1000:.1f}) mm",
+            "coordinates": [float(pt[0]), float(pt[1]), float(pt[2])],
+            "unit": "degC",
+            "is_simulated": True,
+            "times": t_sample.tolist(),
+            "pinn_values": [float(v) for v in pinn_vals],
+            "reference_values": [float(v) for v in ref_vals],
+            "abs_error": [float(v) for v in err_vals],
+        }
+
+    raise KeyError(f"Unsupported experiment_id: {experiment_id}")

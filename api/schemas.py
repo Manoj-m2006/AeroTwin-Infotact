@@ -53,3 +53,15 @@ class FieldResponse(BaseModel):
     surface_tris: list[list[int]] | None = None
     triangles_2d: list[list[int]] | None = None
     sensors: list[dict] | None = None
+
+
+class TimeSeriesResponse(BaseModel):
+    experiment_id: str
+    location_label: str
+    coordinates: list[float]
+    unit: str
+    is_simulated: bool = True
+    times: list[float]
+    pinn_values: list[float]
+    reference_values: list[float]
+    abs_error: list[float]

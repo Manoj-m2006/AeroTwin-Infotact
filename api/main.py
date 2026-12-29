@@ -13,11 +13,13 @@ from api.schemas import (
     HealthResponse,
     PredictRequest,
     PredictResponse,
+    TimeSeriesResponse,
 )
 from api.service import (
     get_device,
     get_experiment_metrics,
     get_field_comparison,
+    get_location_timeseries,
     list_experiments,
     predict_points,
 )
@@ -97,6 +99,17 @@ def field(experiment_id: str, time_s: float = Query(default=20.0, ge=0.0, le=20.
     try:
         data = get_field_comparison(experiment_id, time_s)
         return FieldResponse(**data)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/timeseries/{experiment_id}", response_model=TimeSeriesResponse)
+def timeseries(experiment_id: str, node_index: int = Query(default=0, ge=0)) -> TimeSeriesResponse:
+    try:
+        data = get_location_timeseries(experiment_id, node_index=node_index)
+        return TimeSeriesResponse(**data)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileNotFoundError as exc:
