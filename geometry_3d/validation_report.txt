@@ -1,0 +1,19 @@
+AeroTwin 3D Turbine Blade Validation Report
+===========================================
+CadQuery version : 2.8.0
+Solid count      : 1
+Shell count      : 1
+Valid (OCCT)     : True
+Watertight       : True
+Volume (mm^3)    : 38488.973
+Bounding box X   : [-27.000, 42.000] mm (span 69.000 mm)
+Bounding box Y   : [-24.000, 24.000] mm (span 48.000 mm)
+Bounding box Z   : [0.000, 132.000] mm (span 132.000 mm)
+STEP export      : geometry_3d\AeroTwin_3D_Turbine_Blade.step
+STL export       : geometry_3d\AeroTwin_3D_Turbine_Blade.stl
+Preview image    : geometry_3d\previews\AeroTwin_3D_Turbine_Blade_views.png
+
+Geometry note:
+- At Z=12 mm, airfoil chord=42.0 mm with LE X=0.0 spans X=[0.0, 42.0] mm,
+  while the 56 mm platform centered at X=1.0 mm spans X=[-27.0, 29.0] mm.
+  Thus X=[0.0, 29.0] mm joins the platform and X=[29.0, 42.0] mm overhangs.
