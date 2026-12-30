@@ -265,11 +265,11 @@ export default function App() {
           </nav>
 
           <div className="status-group">
-            <span className="pill-status">
+            <span className="status-inline">
               <span className={`dot ${health?.status === 'ok' ? 'dot-ok' : 'dot-err'}`} />
               {health?.status === 'ok' ? `${health.device.toUpperCase()} · Online` : 'API Offline'}
             </span>
-            <span className="pill-sim">SIMULATED FDM/FEM · SYNTHETIC SENSORS</span>
+            <span className="sim-note">Simulated FDM/FEM · Synthetic sensors</span>
           </div>
         </div>
       </header>

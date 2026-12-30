@@ -265,68 +265,60 @@ export default function Blade3DViewer({
   };
 
   return (
-    <div className="stage-3d-wrap">
-      <div
-        ref={mountRef}
-        className="viewer-3d"
-        onClick={handleCanvasClick}
-        title="Drag to rotate · Scroll to zoom · Right-drag to pan · Click blade to inspect node"
-      />
+    <div>
+      <div className="stage-3d-wrap">
+        <div
+          ref={mountRef}
+          className="viewer-3d"
+          onClick={handleCanvasClick}
+          title="Drag to rotate · Scroll to zoom · Right-drag to pan · Click blade to inspect node"
+        />
 
-      <div className="hud-top-left">
-        <div className="glass-pills">
-          {Object.entries(CAMERA_PRESETS).map(([key, preset]) => (
+        <div className="hud-top-left">
+          <div className="glass-pills">
+            {Object.entries(CAMERA_PRESETS).map(([key, preset]) => (
+              <button
+                key={key}
+                type="button"
+                className={`hud-btn ${activePreset === key ? 'hud-btn-active' : ''}`}
+                onClick={() => setCameraPreset(key)}
+              >
+                {preset.label}
+              </button>
+            ))}
             <button
-              key={key}
               type="button"
-              className={`hud-btn ${activePreset === key ? 'hud-btn-active' : ''}`}
-              onClick={() => setCameraPreset(key)}
+              className={`hud-btn ${wireframe ? 'hud-btn-active' : ''}`}
+              onClick={() => setWireframe((w) => !w)}
             >
-              {preset.label}
+              {wireframe ? 'Solid' : 'Wireframe'}
             </button>
-          ))}
-          <button
-            type="button"
-            className={`hud-btn ${wireframe ? 'hud-btn-active' : ''}`}
-            onClick={() => setWireframe((w) => !w)}
-          >
-            {wireframe ? 'Solid' : 'Wireframe'}
-          </button>
+          </div>
         </div>
-      </div>
 
-      <div className="hud-bottom-left">
-        <div className="hud-legend-title">
-          <span>{isErrorMode ? 'Absolute Error' : 'Temperature'} ({unit})</span>
-          <span className="hud-sensor-note">● Virtual sensors</span>
-        </div>
-        <div className={isErrorMode ? 'gradient-strip-err' : 'gradient-strip'} />
-        <div className="legend-ticks">
-          <span>{colorRange[0].toFixed(1)}</span>
-          <span>{((colorRange[0] + colorRange[1]) / 2).toFixed(1)}</span>
-          <span>{colorRange[1].toFixed(1)}</span>
+        <div className="hud-bottom-left">
+          <div className="hud-legend-title">
+            <span>{isErrorMode ? 'Absolute error' : 'Temperature'} ({unit})</span>
+            <span className="hud-sensor-note">● Sensors</span>
+          </div>
+          <div className={isErrorMode ? 'gradient-strip-err' : 'gradient-strip'} />
+          <div className="legend-ticks">
+            <span>{colorRange[0].toFixed(1)}</span>
+            <span>{((colorRange[0] + colorRange[1]) / 2).toFixed(1)}</span>
+            <span>{colorRange[1].toFixed(1)}</span>
+          </div>
         </div>
       </div>
 
       {inspectedInfo && (
-        <div className="hud-bottom-right">
-          <div className="hud-inspector-head">
-            <span>Node #{inspectedInfo.nodeIndex}</span>
-            <span className="mono">{inspectedInfo.coordText}</span>
-          </div>
-          <div className="hud-inspector-vals">
-            <div>
-              <span className="hud-k">PINN</span>
-              <span className="mono">{inspectedInfo.pinn.toFixed(2)} {unit}</span>
-            </div>
-            <div>
-              <span className="hud-k">FEM</span>
-              <span className="mono">{inspectedInfo.ref.toFixed(2)} {unit}</span>
-            </div>
-            <div>
-              <span className="hud-k">|ΔT|</span>
-              <span className="mono">{inspectedInfo.err.toFixed(2)} {unit}</span>
-            </div>
+        <div className="inspector-bar">
+          <span className="mono">
+            Node #{inspectedInfo.nodeIndex} · {inspectedInfo.coordText}
+          </span>
+          <div className="inspector-vals mono">
+            <span>PINN: <strong>{inspectedInfo.pinn.toFixed(2)} {unit}</strong></span>
+            <span>FEM: <strong>{inspectedInfo.ref.toFixed(2)} {unit}</strong></span>
+            <span>|ΔT|: <strong>{inspectedInfo.err.toFixed(2)} {unit}</strong></span>
           </div>
         </div>
       )}
