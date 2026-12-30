@@ -1,30 +1,62 @@
 import React, { useEffect, useRef } from 'react';
 import Plotly from 'plotly.js-dist-min';
 
-export default function PlotlyChart({ data, layout }) {
+export default function PlotlyChart({ data, layout, height = 340 }) {
   const plotRef = useRef(null);
 
   useEffect(() => {
     const el = plotRef.current;
     if (!el || !data?.length) return undefined;
 
-    Plotly.newPlot(
-      el,
-      data,
-      {
-        paper_bgcolor: '#111827',
-        plot_bgcolor: '#0b1120',
-        font: { color: '#f3f4f6', size: 12 },
-        margin: { t: 36, r: 20, b: 44, l: 52 },
-        ...layout,
+    const baseGrid = 'rgba(148, 163, 184, 0.12)';
+    const mergedLayout = {
+      paper_bgcolor: 'rgba(0,0,0,0)',
+      plot_bgcolor: 'rgba(0,0,0,0)',
+      font: {
+        family: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif',
+        color: '#cbd5e1',
+        size: 11.5,
       },
-      { responsive: true, displayModeBar: false }
-    );
+      hoverlabel: {
+        bgcolor: '#0f172a',
+        bordercolor: 'rgba(56, 189, 248, 0.4)',
+        font: { color: '#f8fafc', size: 12 },
+      },
+      margin: { t: 28, r: 16, b: 42, l: 50 },
+      legend: {
+        orientation: 'h',
+        yanchor: 'bottom',
+        y: 1.02,
+        xanchor: 'right',
+        x: 1,
+        font: { size: 11, color: '#94a3b8' },
+      },
+      ...layout,
+      xaxis: {
+        gridcolor: baseGrid,
+        zerolinecolor: baseGrid,
+        tickfont: { size: 11, color: '#94a3b8' },
+        titlefont: { size: 11.5, color: '#94a3b8' },
+        ...(layout?.xaxis || {}),
+      },
+      yaxis: {
+        gridcolor: baseGrid,
+        zerolinecolor: baseGrid,
+        tickfont: { size: 11, color: '#94a3b8' },
+        titlefont: { size: 11.5, color: '#94a3b8' },
+        ...(layout?.yaxis || {}),
+      },
+    };
+
+    Plotly.newPlot(el, data, mergedLayout, {
+      responsive: true,
+      displayModeBar: false,
+    });
 
     return () => {
       Plotly.purge(el);
     };
   }, [data, layout]);
 
-  return <div ref={plotRef} style={{ width: '100%', height: '380px' }} />;
+  return <div ref={plotRef} style={{ width: '100%', height: `${height}px` }} />;
 }

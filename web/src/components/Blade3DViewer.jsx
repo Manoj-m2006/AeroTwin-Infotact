@@ -6,20 +6,18 @@ function thermalColor(tNorm, isErrorMode = false) {
   const t = Math.max(0, Math.min(1, tNorm));
   const c = new THREE.Color();
   if (isErrorMode) {
-    // Viridis-inspired: deep purple -> teal -> yellow
-    c.setHSL(0.75 - t * 0.58, 0.82, 0.35 + t * 0.25);
+    c.setHSL(0.75 - t * 0.58, 0.82, 0.36 + t * 0.24);
   } else {
-    // Thermal: blue (0.66) -> cyan -> green -> yellow -> red (0.0)
-    c.setHSL((1 - t) * 0.66, 0.9, 0.52);
+    c.setHSL((1 - t) * 0.66, 0.88, 0.52);
   }
   return c;
 }
 
 const CAMERA_PRESETS = {
-  iso: { pos: [0.18, 0.14, 0.16], target: [0.04, 0.0, 0.06] },
-  leading: { pos: [-0.14, 0.0, 0.06], target: [0.04, 0.0, 0.06] },
-  tip: { pos: [0.04, 0.0, 0.26], target: [0.04, 0.0, 0.06] },
-  side: { pos: [0.04, 0.2, 0.06], target: [0.04, 0.0, 0.06] },
+  iso: { label: 'Reset', pos: [0.18, 0.14, 0.16], target: [0.04, 0.0, 0.06] },
+  leading: { label: 'Leading', pos: [-0.14, 0.0, 0.06], target: [0.04, 0.0, 0.06] },
+  tip: { label: 'Tip', pos: [0.04, 0.0, 0.26], target: [0.04, 0.0, 0.06] },
+  side: { label: 'Span', pos: [0.04, 0.2, 0.06], target: [0.04, 0.0, 0.06] },
 };
 
 export default function Blade3DViewer({
@@ -29,25 +27,27 @@ export default function Blade3DViewer({
   sensors,
   colorRange,
   isErrorMode,
+  unit,
   selectedNodeIndex,
+  inspectedInfo,
   onSelectNode,
 }) {
   const mountRef = useRef(null);
   const sceneRefs = useRef({});
   const [wireframe, setWireframe] = useState(false);
+  const [activePreset, setActivePreset] = useState('iso');
 
-  // Initialize Three.js scene, camera, renderer, and OrbitControls once
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return undefined;
 
-    const width = container.clientWidth || 640;
-    const height = container.clientHeight || 450;
+    const width = container.clientWidth || 720;
+    const height = container.clientHeight || 520;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x060b16);
+    scene.background = new THREE.Color(0x05070c);
 
-    const camera = new THREE.PerspectiveCamera(44, width / height, 0.001, 10);
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.001, 10);
     camera.position.set(...CAMERA_PRESETS.iso.pos);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -58,11 +58,11 @@ export default function Blade3DViewer({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
+    controls.dampingFactor = 0.07;
     controls.target.set(...CAMERA_PRESETS.iso.target);
     controls.update();
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.78));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
     const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.65);
     dirLight1.position.set(0.3, 0.4, 0.5);
     scene.add(dirLight1);
@@ -70,12 +70,10 @@ export default function Blade3DViewer({
     dirLight2.position.set(-0.3, -0.2, -0.2);
     scene.add(dirLight2);
 
-    // Subtle axes helper at origin (root leading edge)
-    const axes = new THREE.AxesHelper(0.03);
+    const axes = new THREE.AxesHelper(0.024);
     scene.add(axes);
 
-    // Selection marker sphere
-    const markerGeo = new THREE.SphereGeometry(0.0032, 16, 16);
+    const markerGeo = new THREE.SphereGeometry(0.003, 18, 18);
     const markerMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     const markerMesh = new THREE.Mesh(markerGeo, markerMat);
     markerMesh.visible = false;
@@ -103,18 +101,18 @@ export default function Blade3DViewer({
     };
     animate();
 
-    const handleResize = () => {
+    const resizeObserver = new ResizeObserver(() => {
       if (!container) return;
-      const w = container.clientWidth || 640;
-      const h = container.clientHeight || 450;
+      const w = container.clientWidth || 720;
+      const h = container.clientHeight || 520;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-    };
-    window.addEventListener('resize', handleResize);
+    });
+    resizeObserver.observe(container);
 
     return () => {
-      window.removeEventListener('resize', handleResize);
+      resizeObserver.disconnect();
       cancelAnimationFrame(animId);
       controls.dispose();
       markerGeo.dispose();
@@ -124,7 +122,6 @@ export default function Blade3DViewer({
     };
   }, []);
 
-  // Build or update blade mesh geometry & vertex colors without resetting camera
   useEffect(() => {
     const { scene, bladeMesh } = sceneRefs.current;
     if (!scene || !coordinates?.length || !surfaceTris?.length || !values?.length) {
@@ -171,7 +168,7 @@ export default function Blade3DViewer({
     const material = new THREE.MeshPhongMaterial({
       vertexColors: true,
       side: THREE.DoubleSide,
-      shininess: 35,
+      shininess: 32,
       wireframe,
     });
     const mesh = new THREE.Mesh(geometry, material);
@@ -180,7 +177,6 @@ export default function Blade3DViewer({
     sceneRefs.current.triNodeMap = triNodeMap;
   }, [coordinates, surfaceTris, values, colorRange, isErrorMode, wireframe]);
 
-  // Update simulated sensor spheres
   useEffect(() => {
     const { sensorGroup } = sceneRefs.current;
     if (!sensorGroup) return;
@@ -193,7 +189,7 @@ export default function Blade3DViewer({
     }
 
     if (sensors?.length) {
-      const sGeo = new THREE.SphereGeometry(0.0021, 12, 12);
+      const sGeo = new THREE.SphereGeometry(0.002, 12, 12);
       const sMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
       sensors.forEach((s) => {
         const sphere = new THREE.Mesh(sGeo, sMat.clone());
@@ -205,7 +201,6 @@ export default function Blade3DViewer({
     }
   }, [sensors]);
 
-  // Update selection marker position
   useEffect(() => {
     const { markerMesh } = sceneRefs.current;
     if (!markerMesh || !coordinates?.length) return;
@@ -218,7 +213,6 @@ export default function Blade3DViewer({
     }
   }, [selectedNodeIndex, coordinates]);
 
-  // Raycast click-to-inspect on blade surface
   const handleCanvasClick = (event) => {
     const { camera, renderer, bladeMesh, triNodeMap } = sceneRefs.current;
     if (!camera || !renderer || !bladeMesh || !onSelectNode) return;
@@ -264,6 +258,7 @@ export default function Blade3DViewer({
     const { camera, controls } = sceneRefs.current;
     const preset = CAMERA_PRESETS[key];
     if (!camera || !controls || !preset) return;
+    setActivePreset(key);
     camera.position.set(...preset.pos);
     controls.target.set(...preset.target);
     controls.update();
@@ -271,33 +266,62 @@ export default function Blade3DViewer({
 
   return (
     <div>
-      <div className="viewer-toolbar">
-        <button type="button" className="btn-ghost" onClick={() => setCameraPreset('iso')}>
-          Reset / Iso View
-        </button>
-        <button type="button" className="btn-ghost" onClick={() => setCameraPreset('leading')}>
-          Leading Edge
-        </button>
-        <button type="button" className="btn-ghost" onClick={() => setCameraPreset('tip')}>
-          Tip View
-        </button>
-        <button type="button" className="btn-ghost" onClick={() => setCameraPreset('side')}>
-          Span Side
-        </button>
-        <button
-          type="button"
-          className={`btn-ghost ${wireframe ? 'btn-active' : ''}`}
-          onClick={() => setWireframe((w) => !w)}
-        >
-          {wireframe ? 'Solid Mesh' : 'Wireframe'}
-        </button>
+      <div className="stage-3d-wrap">
+        <div
+          ref={mountRef}
+          className="viewer-3d"
+          onClick={handleCanvasClick}
+          title="Drag to rotate · Scroll to zoom · Right-drag to pan · Click blade to inspect node"
+        />
+
+        <div className="hud-top-left">
+          <div className="glass-pills">
+            {Object.entries(CAMERA_PRESETS).map(([key, preset]) => (
+              <button
+                key={key}
+                type="button"
+                className={`hud-btn ${activePreset === key ? 'hud-btn-active' : ''}`}
+                onClick={() => setCameraPreset(key)}
+              >
+                {preset.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`hud-btn ${wireframe ? 'hud-btn-active' : ''}`}
+              onClick={() => setWireframe((w) => !w)}
+            >
+              {wireframe ? 'Solid' : 'Wireframe'}
+            </button>
+          </div>
+        </div>
+
+        <div className="hud-bottom-left">
+          <div className="hud-legend-title">
+            <span>{isErrorMode ? 'Absolute error' : 'Temperature'} ({unit})</span>
+            <span className="hud-sensor-note">● Sensors</span>
+          </div>
+          <div className={isErrorMode ? 'gradient-strip-err' : 'gradient-strip'} />
+          <div className="legend-ticks">
+            <span>{colorRange[0].toFixed(1)}</span>
+            <span>{((colorRange[0] + colorRange[1]) / 2).toFixed(1)}</span>
+            <span>{colorRange[1].toFixed(1)}</span>
+          </div>
+        </div>
       </div>
-      <div
-        ref={mountRef}
-        className="viewer-3d"
-        onClick={handleCanvasClick}
-        title="Drag to rotate, scroll to zoom, right-drag to pan, click blade to inspect coordinates & temperature"
-      />
+
+      {inspectedInfo && (
+        <div className="inspector-bar">
+          <span className="mono">
+            Node #{inspectedInfo.nodeIndex} · {inspectedInfo.coordText}
+          </span>
+          <div className="inspector-vals mono">
+            <span>PINN: <strong>{inspectedInfo.pinn.toFixed(2)} {unit}</strong></span>
+            <span>FEM: <strong>{inspectedInfo.ref.toFixed(2)} {unit}</strong></span>
+            <span>|ΔT|: <strong>{inspectedInfo.err.toFixed(2)} {unit}</strong></span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
