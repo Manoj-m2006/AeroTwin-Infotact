@@ -99,6 +99,8 @@ def field(experiment_id: str, time_s: float = Query(default=20.0, ge=0.0, le=20.
     try:
         data = get_field_comparison(experiment_id, time_s)
         return FieldResponse(**data)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileNotFoundError as exc:

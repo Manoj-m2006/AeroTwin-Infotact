@@ -94,3 +94,14 @@ def test_field_heat1d_and_heat3d_and_metrics() -> None:
     assert len(ts_body["times"]) == 21
     assert len(ts_body["pinn_values"]) == 21
     assert len(ts_body["reference_values"]) == 21
+
+    ts1 = client.get("/timeseries/heat1d?node_index=50")
+    assert ts1.status_code == 200
+    assert ts1.json()["unit"] == "dimensionless_theta"
+
+    ts2 = client.get("/timeseries/heat2d?node_index=10")
+    assert ts2.status_code == 200
+    assert ts2.json()["unit"] == "degC"
+
+    bad_t1 = client.get("/field/heat1d?time_s=5.0")
+    assert bad_t1.status_code == 422
