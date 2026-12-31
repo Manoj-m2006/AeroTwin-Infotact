@@ -1,12 +1,12 @@
-import React, { useEffect, useRef } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import Plotly from 'plotly.js-dist-min';
 
-export default function PlotlyChart({ data, layout, height = 340 }) {
+function PlotlyChart({ data, layout, height = 340 }) {
   const plotRef = useRef(null);
 
   useEffect(() => {
     const el = plotRef.current;
-    if (!el || !data?.length) return undefined;
+    if (!el || !data?.length) return;
 
     const baseGrid = 'rgba(148, 163, 184, 0.12)';
     const mergedLayout = {
@@ -48,15 +48,20 @@ export default function PlotlyChart({ data, layout, height = 340 }) {
       },
     };
 
-    Plotly.newPlot(el, data, mergedLayout, {
+    Plotly.react(el, data, mergedLayout, {
       responsive: true,
       displayModeBar: false,
     });
-
-    return () => {
-      Plotly.purge(el);
-    };
   }, [data, layout]);
+
+  useEffect(() => {
+    const el = plotRef.current;
+    return () => {
+      if (el) Plotly.purge(el);
+    };
+  }, []);
 
   return <div ref={plotRef} style={{ width: '100%', height: `${height}px` }} />;
 }
+
+export default memo(PlotlyChart);

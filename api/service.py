@@ -34,6 +34,35 @@ METRICS_MAP = {
 }
 
 _MODEL_CACHE: dict[str, tuple[torch.nn.Module, dict[str, Any]]] = {}
+_FD1D_CACHE: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+_NPZ_CACHE: dict[str, dict[str, np.ndarray]] = {}
+_SENSORS_CACHE: pd.DataFrame | None = None
+
+
+def _get_fd1d() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    global _FD1D_CACHE
+    if _FD1D_CACHE is None:
+        _FD1D_CACHE = solve_heat1d_fd()
+    return _FD1D_CACHE
+
+
+def _get_npz(name: str, path: Path) -> dict[str, np.ndarray]:
+    if name not in _NPZ_CACHE:
+        if not path.exists():
+            raise FileNotFoundError(f"Reference dataset not found: {path}")
+        with np.load(path) as data:
+            _NPZ_CACHE[name] = {k: data[k].copy() for k in data.files}
+    return _NPZ_CACHE[name]
+
+
+def _get_sensors_df() -> pd.DataFrame:
+    global _SENSORS_CACHE
+    if _SENSORS_CACHE is None:
+        path = ROOT_DIR / "data" / "sensors" / "sensors.csv"
+        if not path.exists():
+            raise FileNotFoundError(f"Sensors dataset not found: {path}")
+        _SENSORS_CACHE = pd.read_csv(path)
+    return _SENSORS_CACHE
 
 
 def get_device() -> torch.device:
@@ -149,7 +178,7 @@ def predict_points(
         t_gas_max_c = float(cfg["physics"]["t_gas_max_c"])
         t_max_s = float(cfg["physics"]["t_max_s"])
         if points is None:
-            ref = np.load(ROOT_DIR / "data" / "reference" / "heat2d_fem_ref.npz")
+            ref = _get_npz("heat2d", ROOT_DIR / "data" / "reference" / "heat2d_fem_ref.npz")
             pts = ref["nodes_xyz"] if "nodes_xyz" in ref else ref["nodes_xy"]
         else:
             pts = np.asarray(points, dtype=np.float32)
@@ -169,7 +198,7 @@ def predict_points(
         t_gas_max_c = float(cfg["physics"]["t_gas_max_c"])
         t_max_s = float(cfg["physics"]["t_max_s"])
         if points is None:
-            ref = np.load(ROOT_DIR / "data" / "reference" / "case_001.npz")
+            ref = _get_npz("heat3d", ROOT_DIR / "data" / "reference" / "case_001.npz")
             pts = ref["nodes_xyz"]
         else:
             pts = np.asarray(points, dtype=np.float32)
@@ -191,8 +220,8 @@ def get_field_comparison(experiment_id: str, time_s: float) -> dict[str, Any]:
     """Return coordinates, PINN predictions, and numerical reference values at time_s."""
     if experiment_id == "heat1d":
         if time_s > 1.0:
-            time_s = 1.0
-        x_fd, t_fd, theta_fd = solve_heat1d_fd()
+            raise ValueError("For dimensionless heat1d, time_s must be in [0.0, 1.0].")
+        x_fd, t_fd, theta_fd = _get_fd1d()
         idx = int(np.argmin(np.abs(t_fd - time_s)))
         coords = [[float(x)] for x in x_fd]
         pinn_vals, unit = predict_points("heat1d", float(t_fd[idx]), coords)
@@ -210,7 +239,7 @@ def get_field_comparison(experiment_id: str, time_s: float) -> dict[str, Any]:
         }
 
     if experiment_id == "heat2d":
-        ref = np.load(ROOT_DIR / "data" / "reference" / "heat2d_fem_ref.npz")
+        ref = _get_npz("heat2d", ROOT_DIR / "data" / "reference" / "heat2d_fem_ref.npz")
         times_s = ref["times_s"]
         idx = int(np.argmin(np.abs(times_s - time_s)))
         nodes_xy = ref["nodes_xy"]
@@ -231,7 +260,7 @@ def get_field_comparison(experiment_id: str, time_s: float) -> dict[str, Any]:
         }
 
     if experiment_id == "heat3d":
-        ref = np.load(ROOT_DIR / "data" / "reference" / "case_001.npz")
+        ref = _get_npz("heat3d", ROOT_DIR / "data" / "reference" / "case_001.npz")
         times_s = ref["times_s"]
         idx = int(np.argmin(np.abs(times_s - time_s)))
         nodes_xyz = ref["nodes_xyz"]
@@ -240,7 +269,7 @@ def get_field_comparison(experiment_id: str, time_s: float) -> dict[str, Any]:
         ref_vals = ref["temp_c"][idx].tolist()
         err_vals = [abs(p - r) for p, r in zip(pinn_vals, ref_vals)]
 
-        sensors_df = pd.read_csv(ROOT_DIR / "data" / "sensors" / "sensors.csv")
+        sensors_df = _get_sensors_df()
         t_closest = float(sensors_df.iloc[(sensors_df["time_s"] - times_s[idx]).abs().argmin()]["time_s"])
         sensors_sub = sensors_df[sensors_df["time_s"] == t_closest].to_dict(orient="records")
 
@@ -266,7 +295,7 @@ def get_location_timeseries(experiment_id: str, node_index: int = 0) -> dict[str
     device = get_device()
 
     if experiment_id == "heat1d":
-        x_fd, t_fd, theta_fd = solve_heat1d_fd()
+        x_fd, t_fd, theta_fd = _get_fd1d()
         idx = int(np.clip(node_index, 0, len(x_fd) - 1))
         step_ids = np.linspace(0, len(t_fd) - 1, 21, dtype=int)
         t_sample = t_fd[step_ids]
@@ -290,7 +319,7 @@ def get_location_timeseries(experiment_id: str, node_index: int = 0) -> dict[str
         }
 
     if experiment_id == "heat2d":
-        ref = np.load(ROOT_DIR / "data" / "reference" / "heat2d_fem_ref.npz")
+        ref = _get_npz("heat2d", ROOT_DIR / "data" / "reference" / "heat2d_fem_ref.npz")
         nodes_xy = ref["nodes_xy"]
         times_s = ref["times_s"]
         idx = int(np.clip(node_index, 0, len(nodes_xy) - 1))
@@ -324,7 +353,7 @@ def get_location_timeseries(experiment_id: str, node_index: int = 0) -> dict[str
         }
 
     if experiment_id == "heat3d":
-        ref = np.load(ROOT_DIR / "data" / "reference" / "case_001.npz")
+        ref = _get_npz("heat3d", ROOT_DIR / "data" / "reference" / "case_001.npz")
         nodes_xyz = ref["nodes_xyz"]
         times_s = ref["times_s"]
         idx = int(np.clip(node_index, 0, len(nodes_xyz) - 1))

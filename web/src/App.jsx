@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Blade3DViewer from './components/Blade3DViewer';
 import PlotlyChart from './components/PlotlyChart';
 
@@ -31,57 +31,105 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const fieldCacheRef = useRef(new Map());
+  const tsCacheRef = useRef(new Map());
+
   const queryExp = selectedExp === 'inverse3d' ? 'heat3d' : selectedExp;
   const maxTime = queryExp === 'heat1d' ? 1.0 : 20.0;
   const timeStep = queryExp === 'heat1d' ? 0.05 : 1.0;
 
+  // Initial health & metrics load
   useEffect(() => {
-    fetch(`${API_BASE}/health`)
-      .then((r) => r.json())
+    const ctrl = new AbortController();
+    fetch(`${API_BASE}/health`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((data) => setHealth(data))
-      .catch(() => setHealth({ status: 'offline' }));
+      .catch((err) => {
+        if (err.name !== 'AbortError') setHealth({ status: 'offline' });
+      });
 
-    fetch(`${API_BASE}/metrics`)
-      .then((r) => r.json())
+    fetch(`${API_BASE}/metrics`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((data) => setMetricsData(data))
-      .catch(() => setErrorMsg('Backend API unreachable. Start FastAPI on port 8000.'));
+      .catch((err) => {
+        if (err.name !== 'AbortError') {
+          setErrorMsg('Backend API unreachable. Start FastAPI on port 8000.');
+        }
+      });
+
+    return () => ctrl.abort();
   }, []);
 
+  // Synchronized playback loop: advances only when current frame is not loading
   useEffect(() => {
-    if (!isPlaying) return undefined;
-    const timer = setInterval(() => {
+    if (!isPlaying || loading) return undefined;
+    const timer = setTimeout(() => {
       setTimeVal((prev) => {
         const next = Number((prev + timeStep).toFixed(2));
         return next > maxTime ? 0 : next;
       });
-    }, 650);
-    return () => clearInterval(timer);
-  }, [isPlaying, maxTime, timeStep]);
+    }, 550);
+    return () => clearTimeout(timer);
+  }, [isPlaying, loading, timeVal, maxTime, timeStep]);
 
+  // Cached + AbortController field fetch
   useEffect(() => {
-    const clampedT = Math.min(timeVal, maxTime);
+    const clampedT = Number(Math.min(timeVal, maxTime).toFixed(2));
+    const cacheKey = `${queryExp}:${clampedT}`;
+    const cached = fieldCacheRef.current.get(cacheKey);
+    if (cached) {
+      setFieldData(cached);
+      setLoading(false);
+      setErrorMsg('');
+      return undefined;
+    }
+
+    const ctrl = new AbortController();
     setLoading(true);
     setErrorMsg('');
-    fetch(`${API_BASE}/field/${queryExp}?time_s=${clampedT}`)
+    fetch(`${API_BASE}/field/${queryExp}?time_s=${clampedT}`, { signal: ctrl.signal })
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
       })
       .then((data) => {
+        fieldCacheRef.current.set(cacheKey, data);
         setFieldData(data);
         setLoading(false);
       })
       .catch((err) => {
-        setErrorMsg(`Failed to load field data: ${err.message}`);
+        if (err.name === 'AbortError') return;
+        setIsPlaying(false);
+        setErrorMsg(`Failed to load ${queryExp} field: ${err.message}`);
         setLoading(false);
       });
+
+    return () => ctrl.abort();
   }, [queryExp, timeVal, maxTime]);
 
+  // Cached + AbortController timeseries fetch
   useEffect(() => {
-    fetch(`${API_BASE}/timeseries/${queryExp}?node_index=${selectedNode}`)
+    const cacheKey = `${queryExp}:${selectedNode}`;
+    const cached = tsCacheRef.current.get(cacheKey);
+    if (cached) {
+      setTimeSeries(cached);
+      return undefined;
+    }
+
+    const ctrl = new AbortController();
+    fetch(`${API_BASE}/timeseries/${queryExp}?node_index=${selectedNode}`, { signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((data) => setTimeSeries(data))
-      .catch(() => setTimeSeries(null));
+      .then((data) => {
+        if (data) {
+          tsCacheRef.current.set(cacheKey, data);
+          setTimeSeries(data);
+        }
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') setTimeSeries(null);
+      });
+
+    return () => ctrl.abort();
   }, [queryExp, selectedNode]);
 
   const activeValues = useMemo(() => {
@@ -93,10 +141,16 @@ export default function App() {
 
   const summaryStats = useMemo(() => {
     if (!activeValues.length) return null;
-    const min = Math.min(...activeValues);
-    const max = Math.max(...activeValues);
-    const mean = activeValues.reduce((a, b) => a + b, 0) / activeValues.length;
-    return { min, max, mean };
+    let min = Infinity;
+    let max = -Infinity;
+    let sum = 0;
+    for (let i = 0; i < activeValues.length; i += 1) {
+      const v = activeValues[i];
+      if (v < min) min = v;
+      if (v > max) max = v;
+      sum += v;
+    }
+    return { min, max, mean: sum / activeValues.length };
   }, [activeValues]);
 
   const colorRange = useMemo(() => {
@@ -225,22 +279,27 @@ export default function App() {
     };
   }, [fieldData]);
 
-  const handleSelectExperiment = (expId) => {
+  const handleSelectExperiment = useCallback((expId) => {
     setIsPlaying(false);
     setSelectedExp(expId);
     setSelectedNode(0);
     setTimeVal(expId === 'heat1d' ? 1.0 : 20.0);
-  };
+  }, []);
 
-  const handleReset = () => {
+  const handleReset = useCallback(() => {
     setIsPlaying(false);
     setTimeVal(maxTime);
     setFieldMode('pinn');
     setScaleMode('auto');
     setSelectedNode(0);
-  };
+  }, [maxTime]);
+
+  const handleSelectNode = useCallback((idx) => {
+    setSelectedNode(idx);
+  }, []);
 
   const currentExpMetrics = metricsData?.[selectedExp];
+  const isOffline = health?.status === 'offline';
 
   return (
     <>
@@ -315,7 +374,12 @@ export default function App() {
           </div>
 
           <div className="time-cluster">
-            <button type="button" className="btn-action" onClick={() => setIsPlaying((p) => !p)}>
+            <button
+              type="button"
+              className="btn-action"
+              disabled={isOffline}
+              onClick={() => setIsPlaying((p) => !p)}
+            >
               {isPlaying ? 'Pause' : 'Play'}
             </button>
             <input
@@ -325,6 +389,7 @@ export default function App() {
               min={0}
               max={maxTime}
               step={timeStep}
+              disabled={isOffline}
               value={Math.min(timeVal, maxTime)}
               onChange={(e) => {
                 setIsPlaying(false);
@@ -371,11 +436,17 @@ export default function App() {
               unit={fieldData.unit}
               selectedNodeIndex={selectedNode}
               inspectedInfo={inspectedInfo}
-              onSelectNode={(idx) => setSelectedNode(idx)}
+              onSelectNode={handleSelectNode}
             />
           ) : (
             <div className="stage-2d-wrap">
-              <PlotlyChart data={primaryPlot.data} layout={primaryPlot.layout} height={440} />
+              {fieldData ? (
+                <PlotlyChart data={primaryPlot.data} layout={primaryPlot.layout} height={440} />
+              ) : (
+                <div style={{ color: '#6b7280', padding: '160px 0', textAlign: 'center', fontSize: '0.88rem' }}>
+                  {loading ? 'Loading simulation field…' : 'No field data available.'}
+                </div>
+              )}
             </div>
           )}
         </section>

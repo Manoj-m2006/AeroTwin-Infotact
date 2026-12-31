@@ -1,16 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
-function thermalColor(tNorm, isErrorMode = false) {
+function thermalColor(tNorm, isErrorMode = false, outColor = new THREE.Color()) {
   const t = Math.max(0, Math.min(1, tNorm));
-  const c = new THREE.Color();
   if (isErrorMode) {
-    c.setHSL(0.75 - t * 0.58, 0.82, 0.36 + t * 0.24);
+    outColor.setHSL(0.75 - t * 0.58, 0.82, 0.36 + t * 0.24);
   } else {
-    c.setHSL((1 - t) * 0.66, 0.88, 0.52);
+    outColor.setHSL((1 - t) * 0.66, 0.88, 0.52);
   }
-  return c;
+  return outColor;
 }
 
 const CAMERA_PRESETS = {
@@ -20,7 +19,7 @@ const CAMERA_PRESETS = {
   side: { label: 'Span', pos: [0.04, 0.2, 0.06], target: [0.04, 0.0, 0.06] },
 };
 
-export default function Blade3DViewer({
+function Blade3DViewer({
   coordinates,
   surfaceTris,
   values,
@@ -34,9 +33,11 @@ export default function Blade3DViewer({
 }) {
   const mountRef = useRef(null);
   const sceneRefs = useRef({});
+  const cameraAnimRef = useRef(0);
   const [wireframe, setWireframe] = useState(false);
   const [activePreset, setActivePreset] = useState('iso');
 
+  // 1. Initialize Three.js scene, camera, renderer, OrbitControls once
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return undefined;
@@ -50,7 +51,7 @@ export default function Blade3DViewer({
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.001, 10);
     camera.position.set(...CAMERA_PRESETS.iso.pos);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.innerHTML = '';
@@ -61,6 +62,14 @@ export default function Blade3DViewer({
     controls.dampingFactor = 0.07;
     controls.target.set(...CAMERA_PRESETS.iso.target);
     controls.update();
+
+    const cancelCamAnim = () => {
+      if (cameraAnimRef.current) {
+        cancelAnimationFrame(cameraAnimRef.current);
+        cameraAnimRef.current = 0;
+      }
+    };
+    controls.addEventListener('start', cancelCamAnim);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.8));
     const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.65);
@@ -79,6 +88,8 @@ export default function Blade3DViewer({
     markerMesh.visible = false;
     scene.add(markerMesh);
 
+    const sensorGeo = new THREE.SphereGeometry(0.002, 12, 12);
+    const sensorMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
     const sensorGroup = new THREE.Group();
     scene.add(sensorGroup);
 
@@ -89,6 +100,8 @@ export default function Blade3DViewer({
       controls,
       markerMesh,
       sensorGroup,
+      sensorGeo,
+      sensorMat,
       bladeMesh: null,
       triNodeMap: [],
     };
@@ -112,31 +125,35 @@ export default function Blade3DViewer({
     resizeObserver.observe(container);
 
     return () => {
+      cancelCamAnim();
+      controls.removeEventListener('start', cancelCamAnim);
       resizeObserver.disconnect();
       cancelAnimationFrame(animId);
+      const { bladeMesh } = sceneRefs.current;
+      if (bladeMesh) {
+        bladeMesh.geometry.dispose();
+        bladeMesh.material.dispose();
+      }
       controls.dispose();
       markerGeo.dispose();
       markerMat.dispose();
+      sensorGeo.dispose();
+      sensorMat.dispose();
       renderer.dispose();
       sceneRefs.current = {};
     };
   }, []);
 
+  // 2. Build blade geometry ONCE per mesh topology change
   useEffect(() => {
     const { scene, bladeMesh } = sceneRefs.current;
-    if (!scene || !coordinates?.length || !surfaceTris?.length || !values?.length) {
-      return;
-    }
+    if (!scene || !coordinates?.length || !surfaceTris?.length) return;
 
     if (bladeMesh) {
       scene.remove(bladeMesh);
       bladeMesh.geometry.dispose();
       bladeMesh.material.dispose();
     }
-
-    const minVal = colorRange ? colorRange[0] : Math.min(...values);
-    const maxVal = colorRange ? colorRange[1] : Math.max(...values);
-    const span = Math.max(maxVal - minVal, 1e-6);
 
     const positions = new Float32Array(surfaceTris.length * 9);
     const colors = new Float32Array(surfaceTris.length * 9);
@@ -152,11 +169,6 @@ export default function Blade3DViewer({
         positions[base + 1] = pt[1];
         positions[base + 2] = pt[2];
         triNodeMap[i * 3 + j] = idx;
-
-        const col = thermalColor((values[idx] - minVal) / span, isErrorMode);
-        colors[base] = col.r;
-        colors[base + 1] = col.g;
-        colors[base + 2] = col.b;
       }
     }
 
@@ -175,32 +187,57 @@ export default function Blade3DViewer({
     scene.add(mesh);
     sceneRefs.current.bladeMesh = mesh;
     sceneRefs.current.triNodeMap = triNodeMap;
-  }, [coordinates, surfaceTris, values, colorRange, isErrorMode, wireframe]);
+  }, [coordinates, surfaceTris]);
 
+  // 3. In-place vertex color update (zero geometry/normal recomputation on time change)
   useEffect(() => {
-    const { sensorGroup } = sceneRefs.current;
-    if (!sensorGroup) return;
+    const { bladeMesh, triNodeMap } = sceneRefs.current;
+    if (!bladeMesh || !values?.length || !triNodeMap?.length) return;
+
+    const colorAttr = bladeMesh.geometry.getAttribute('color');
+    const colors = colorAttr.array;
+    const minVal = colorRange ? colorRange[0] : Math.min(...values);
+    const maxVal = colorRange ? colorRange[1] : Math.max(...values);
+    const span = Math.max(maxVal - minVal, 1e-6);
+    const tmpCol = new THREE.Color();
+
+    for (let v = 0; v < triNodeMap.length; v += 1) {
+      const nodeIdx = triNodeMap[v];
+      thermalColor((values[nodeIdx] - minVal) / span, isErrorMode, tmpCol);
+      const base = v * 3;
+      colors[base] = tmpCol.r;
+      colors[base + 1] = tmpCol.g;
+      colors[base + 2] = tmpCol.b;
+    }
+    colorAttr.needsUpdate = true;
+  }, [values, colorRange, isErrorMode, coordinates, surfaceTris]);
+
+  // 4. In-place wireframe toggle
+  useEffect(() => {
+    const { bladeMesh } = sceneRefs.current;
+    if (bladeMesh?.material) {
+      bladeMesh.material.wireframe = wireframe;
+    }
+  }, [wireframe]);
+
+  // 5. Sensor markers using shared geometry & material
+  useEffect(() => {
+    const { sensorGroup, sensorGeo, sensorMat } = sceneRefs.current;
+    if (!sensorGroup || !sensorGeo || !sensorMat) return;
 
     while (sensorGroup.children.length > 0) {
-      const child = sensorGroup.children[0];
-      sensorGroup.remove(child);
-      child.geometry.dispose();
-      child.material.dispose();
+      sensorGroup.remove(sensorGroup.children[0]);
     }
-
     if (sensors?.length) {
-      const sGeo = new THREE.SphereGeometry(0.002, 12, 12);
-      const sMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
       sensors.forEach((s) => {
-        const sphere = new THREE.Mesh(sGeo, sMat.clone());
+        const sphere = new THREE.Mesh(sensorGeo, sensorMat);
         sphere.position.set(s.x_m, s.y_m, s.z_m);
         sensorGroup.add(sphere);
       });
-      sGeo.dispose();
-      sMat.dispose();
     }
   }, [sensors]);
 
+  // 6. Selection marker update
   useEffect(() => {
     const { markerMesh } = sceneRefs.current;
     if (!markerMesh || !coordinates?.length) return;
@@ -254,14 +291,34 @@ export default function Blade3DViewer({
     }
   };
 
+  // Smooth cubic-eased camera preset transition
   const setCameraPreset = (key) => {
     const { camera, controls } = sceneRefs.current;
     const preset = CAMERA_PRESETS[key];
     if (!camera || !controls || !preset) return;
     setActivePreset(key);
-    camera.position.set(...preset.pos);
-    controls.target.set(...preset.target);
-    controls.update();
+
+    if (cameraAnimRef.current) cancelAnimationFrame(cameraAnimRef.current);
+    const startPos = camera.position.clone();
+    const startTarget = controls.target.clone();
+    const endPos = new THREE.Vector3(...preset.pos);
+    const endTarget = new THREE.Vector3(...preset.target);
+    const duration = 260;
+    const t0 = performance.now();
+
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / duration);
+      const ease = 1 - (1 - p) ** 3;
+      camera.position.lerpVectors(startPos, endPos, ease);
+      controls.target.lerpVectors(startTarget, endTarget, ease);
+      controls.update();
+      if (p < 1) {
+        cameraAnimRef.current = requestAnimationFrame(step);
+      } else {
+        cameraAnimRef.current = 0;
+      }
+    };
+    cameraAnimRef.current = requestAnimationFrame(step);
   };
 
   return (
@@ -325,3 +382,5 @@ export default function Blade3DViewer({
     </div>
   );
 }
+
+export default memo(Blade3DViewer);
