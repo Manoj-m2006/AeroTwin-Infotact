@@ -34,5 +34,5 @@ training:
   lr: 0.001
   n_f: 3000
   n_b_gas: 512
-  n_b_root: 128
-  lbfgs_max_iter: 150
+  n_b_root: 256
+  lbfgs_max_iter: 200

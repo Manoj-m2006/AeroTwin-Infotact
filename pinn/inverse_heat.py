@@ -33,6 +33,7 @@ def run_inverse_heat3d(
     warmup_steps: int = 500,
     steps: int = 2500,
     data_weight: float = 25.0,
+    lbfgs_max_iter: int = 120,
     save_artifacts: bool = True,
 ) -> dict[str, Any]:
     """Estimate unknown thermal diffusivity alpha from simulated noisy train-split sensors."""
@@ -153,6 +154,44 @@ def run_inverse_heat3d(
         alpha_history.append(float(torch.exp(log_alpha).item()))
         loss_history.append(float(total_loss.item()))
 
+    # Optional L-BFGS refinement with fixed collocation + train sensor batch
+    if lbfgs_max_iter > 0:
+        pts_f_lb = int_pool[:3000].clone().detach().requires_grad_(True)
+        tau_f_lb = torch.rand(3000, 1, device=device, requires_grad=True)
+        pts_g_lb = gas_pool[:800].clone().detach().requires_grad_(True)
+        tau_g_lb = torch.rand(800, 1, device=device)
+        pts_r_lb = root_pool[:250].clone().detach().requires_grad_(True)
+        tau_r_lb = torch.rand(250, 1, device=device)
+        log_alpha.requires_grad_(True)
+
+        lbfgs = torch.optim.LBFGS(
+            list(model.parameters()) + [log_alpha],
+            lr=1.0,
+            max_iter=lbfgs_max_iter,
+            history_size=40,
+            line_search_fn="strong_wolfe",
+        )
+
+        def closure() -> torch.Tensor:
+            lbfgs.zero_grad()
+            alpha_est_lb = torch.exp(log_alpha)
+            fo_est_lb = alpha_est_lb * t_max_s / (l_ref**2)
+            loss_phys_lb, _, _, _ = compute_3d_physics_loss(
+                model, pts_f_lb, tau_f_lb,
+                pts_g_lb, tau_g_lb, gas_n_pool[:800],
+                pts_r_lb, tau_r_lb, root_n_pool[:250],
+                fo_3d=fo_est_lb, bi_gas=bi_gas, bi_root=bi_root, tau_ramp=tau_ramp,
+            )
+            loss_data_lb = torch.mean((model(x_tr, y_tr, z_tr, tau_tr) - theta_tr) ** 2)
+            tot_lb = loss_phys_lb + data_weight * loss_data_lb
+            tot_lb.backward()
+            return tot_lb
+
+        final_lb = lbfgs.step(closure)
+        alpha_history.append(float(torch.exp(log_alpha).item()))
+        if final_lb is not None:
+            loss_history.append(float(final_lb.item()))
+
     alpha_final = float(torch.exp(log_alpha).item())
     alpha_rel_err_pct = abs(alpha_final - alpha_true) / alpha_true * 100.0
 
@@ -166,6 +205,34 @@ def run_inverse_heat3d(
         val_metrics = eval_split(x_va, y_va, z_va, tau_va, theta_va)
         test_metrics = eval_split(x_te, y_te, z_te, tau_te, theta_te)
 
+        # Per-sensor comparison at t = t_max_s for UI diagnostics
+        sub_tmax = sensors_df[sensors_df["time_s"] == sensors_df["time_s"].max()].copy()
+        sx = torch.tensor(sub_tmax["x_m"].values / l_ref, dtype=torch.float32, device=device).unsqueeze(1)
+        sy = torch.tensor(sub_tmax["y_m"].values / l_ref, dtype=torch.float32, device=device).unsqueeze(1)
+        sz = torch.tensor(sub_tmax["z_m"].values / l_ref, dtype=torch.float32, device=device).unsqueeze(1)
+        stau = torch.full_like(sx, float(sub_tmax["time_s"].iloc[0] / t_max_s))
+        spred_c = t0_c + (t_gas_max_c - t0_c) * model(sx, sy, sz, stau).cpu().numpy().squeeze()
+        sensor_comparisons = []
+        for idx_row, (_, row) in enumerate(sub_tmax.iterrows()):
+            obs_val = float(row["temp_C"])
+            pred_val = float(spred_c[idx_row])
+            sensor_comparisons.append(
+                {
+                    "sensor_id": str(row["sensor_id"]),
+                    "split": str(row["split"]),
+                    "z_mm": round(float(row["z_m"]) * 1000.0, 2),
+                    "observed_C": round(obs_val, 2),
+                    "predicted_C": round(pred_val, 2),
+                    "abs_error_C": round(abs(pred_val - obs_val), 2),
+                }
+            )
+
+    stride = max(len(alpha_history) // 60, 1)
+    history_sampled = [
+        {"step": int(i), "alpha_mm2_s": round(alpha_history[i] * 1e6, 4), "loss": round(loss_history[i], 6)}
+        for i in range(0, len(alpha_history), stride)
+    ]
+
     results = {
         "parameter": "thermal_diffusivity_m2_s",
         "alpha_true_m2_s": alpha_true,
@@ -174,6 +241,8 @@ def run_inverse_heat3d(
         "alpha_rel_error_pct": alpha_rel_err_pct,
         "val_sensor_metrics": val_metrics,
         "test_sensor_metrics": test_metrics,
+        "sensor_comparisons_tmax": sensor_comparisons,
+        "convergence_history": history_sampled,
         "is_simulated_sensors": True,
     }
 

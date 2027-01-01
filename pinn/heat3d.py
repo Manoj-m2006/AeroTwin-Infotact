@@ -194,11 +194,19 @@ def train_heat3d(cfg: dict[str, Any], save_artifacts: bool = True) -> dict[str, 
     bi_root = h_root * l_ref / k
     tau_ramp = t_ramp_s / t_max_s
 
-    # Sample pools on blade volume & surfaces
+    # Sample pools on blade volume & surfaces (with extra density near cooled root/TE corner)
     int_pts = sample_tet_interior(nodes_xyz, tets, n_points=12000, rng=rng) / l_ref
     gas_pts, gas_n = sample_surface_triangles(
-        nodes_xyz, surface_tris[~is_root_tri], surface_normals[~is_root_tri], n_points=4000, rng=rng
+        nodes_xyz, surface_tris[~is_root_tri], surface_normals[~is_root_tri], n_points=3500, rng=rng
     )
+    # Oversample near root-gas transition (z < 0.025m) to resolve steep thermal boundary layer
+    near_root_mask = (~is_root_tri) & (np.mean(nodes_xyz[surface_tris][:, :, 2], axis=1) < 0.025)
+    if np.any(near_root_mask):
+        corner_pts, corner_n = sample_surface_triangles(
+            nodes_xyz, surface_tris[near_root_mask], surface_normals[near_root_mask], n_points=1000, rng=rng
+        )
+        gas_pts = np.vstack([gas_pts, corner_pts])
+        gas_n = np.vstack([gas_n, corner_n])
     gas_pts = gas_pts / l_ref
     root_pts, root_n = sample_surface_triangles(
         nodes_xyz, surface_tris[is_root_tri], surface_normals[is_root_tri], n_points=1000, rng=rng
