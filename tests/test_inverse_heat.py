@@ -19,6 +19,6 @@ def test_inverse_heat_moves_toward_truth() -> None:
     with (ROOT_DIR / "configs" / "heat3d.yaml").open("r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
-    res = run_inverse_heat3d(cfg, alpha_init=1.6e-6, warmup_steps=300, steps=400, save_artifacts=False)
+    res = run_inverse_heat3d(cfg, alpha_init=1.6e-6, warmup_steps=300, steps=400, lbfgs_max_iter=0, save_artifacts=False)
     assert res["alpha_estimated_m2_s"] > 1.6e-6
     assert res["test_sensor_metrics"]["rmse"] > 0.0
