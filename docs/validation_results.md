@@ -22,17 +22,17 @@ Evaluated against independent 2D `scikit-fem` Backward Euler FEM (1932 nodes):
 | 20.0 | **0.9375%** | **4.86** | **5.86** | **13.55** |
 
 ## 3. 3D Twisted Blade PINN (`configs/heat3d.yaml`)
-Evaluated against 3D `scikit-fem` Backward Euler FEM (`case_001.npz`, 1273 nodes):
+Evaluated against 3D `scikit-fem` Backward Euler FEM (`case_001.npz`, 1273 nodes) with root/trailing-edge corner oversampling (`n_b_root=256`, `lbfgs_max_iter=200`):
 
 | Time (s) | Rel L2 (%) | MAE ($^\circ\text{C}$) | RMSE ($^\circ\text{C}$) | MaxAE ($^\circ\text{C}$) |
 |---:|---:|---:|---:|---:|
-| 2.0 | 6.6130% | 16.95 | 23.36 | 92.24 |
-| 5.0 | 6.9651% | 23.14 | 31.10 | 104.50 |
-| 10.0 | 4.4587% | 19.08 | 24.29 | 81.37 |
-| 20.0 | **2.7402%** | **14.38** | **18.20** | **87.04** |
+| 2.0 | 7.3677% | 17.33 | 26.03 | 136.39 |
+| 5.0 | 6.7705% | 20.97 | 30.23 | 112.75 |
+| 10.0 | 3.9503% | 16.25 | 21.52 | 68.67 |
+| 20.0 | **2.4861%** | **12.49** | **16.51** | **69.70** |
 
 Physics residuals on held-out 3D collocation/boundary points:
-- Total Physics MSE: `8.070e-02` (PDE MSE: `2.292e-02`, Gas BC MSE: `5.201e-02`, Root BC MSE: `5.772e-03`, IC MSE: `0.0` via hard IC).
+- Total Physics MSE: `6.077e-02` (PDE MSE: `1.950e-02`, Gas BC MSE: `3.782e-02`, Root BC MSE: `3.450e-03`, IC MSE: `0.0` via hard IC).
 
 ### 3D Spatial Error-Distribution Diagnostic ($t = 20.0\ \text{s}$)
 Inspecting all 1273 volume nodes in `case_001.npz` reveals where errors concentrate:
@@ -52,11 +52,11 @@ The single maximum error (`87.04 °C`) occurs at node `0` (`xyz = (79.9, 0.0, 0.
   - `train` (8 sensors: `S01, S02, S03, S06, S07, S08, S09, S11`, 88 rows)
   - `val` (2 sensors: `S04` mid-span, `S12` blade tip, 22 rows)
   - `test` (2 sensors: `S05` mid-span, `S10` upper span, 22 rows)
-- **Parameter Estimation Accuracy:**
+- **Parameter Estimation Accuracy (Adam + L-BFGS):**
   - Ground truth $\alpha_{\text{true}} = 3.1999 \times 10^{-6}\ \text{m}^2/\text{s}$
   - Initial guess $\alpha_{\text{init}} = 1.6000 \times 10^{-6}\ \text{m}^2/\text{s}$ (50% below truth)
-  - Estimated $\alpha_{\text{est}} = 3.1808 \times 10^{-6}\ \text{m}^2/\text{s}$ (**0.59% relative error**)
+  - Estimated $\alpha_{\text{est}} = 3.1855 \times 10^{-6}\ \text{m}^2/\text{s}$ (**0.45% relative error**)
 - **Held-Out Temperature Prediction Accuracy:**
-  - `test` sensors: RMSE `30.43 °C`, MAE `23.29 °C`, MaxAE `58.41 °C` (Rel L2 `5.76%`)
+  - `test` sensors: RMSE `30.16 °C`, MAE `23.29 °C`, MaxAE `58.41 °C` (Rel L2 `5.76%`)
   - `val` sensors: RMSE `60.36 °C`, MAE `35.83 °C`, MaxAE `170.77 °C` (Rel L2 `9.40%`, driven by tip sensor `S12` at $z=120\ \text{mm}$)
 - **Generalization Finding:** $\alpha$ is globally identifiable from the PDE residual $\partial \theta / \partial \tau = \text{Fo}\,\nabla^2\theta$ during transient heating ($\partial T / \partial t > 0$), yielding 0.59% parameter error; however, sparse 8-sensor supervision with Adam-only optimization leaves ~30–60 °C field prediction error at unsensed tip/corner locations.

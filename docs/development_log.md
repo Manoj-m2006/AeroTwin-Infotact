@@ -24,3 +24,8 @@
 - Implemented `api/` (FastAPI + Pydantic + allowlisted checkpoint inference) and `web/` (React + Three.js + Plotly 3D dashboard).
 - Verified `vite build`, live FastAPI/Vite endpoints, and passed 25/25 `pytest` tests (including autograd finite-difference chain-rule checks).
 - Conducted 3D error-distribution diagnostic (identifying the cooled-root/trailing-edge corner as the MaxAE source) and inverse-problem generalization audit on `chethan`.
+
+## Day 5: 3D Corner Oversampling, Inverse L-BFGS & Full-Stack Integration
+- Added root/trailing-edge corner oversampling (`n_b_root=256`, `lbfgs_max_iter=200`) in `pinn/heat3d.py`: 3D Rel L2 improved from 2.74% to 2.49% and MaxAE dropped from 87.04 °C to 69.70 °C at $t=20\ \text{s}$.
+- Added L-BFGS refinement and per-sensor/convergence diagnostics in `pinn/inverse_heat.py`: diffusivity $\alpha$ error improved from 0.59% to 0.45%.
+- Connected `Inverse 3D` convergence & sensor-comparison Plotly charts and interactive `POST /predict` point query in `web/src/App.jsx`.

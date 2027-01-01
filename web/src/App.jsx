@@ -31,6 +31,14 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Interactive POST /predict point query state
+  const [qx, setQx] = useState('40');
+  const [qy, setQy] = useState('0');
+  const [qz, setQz] = useState('60');
+  const [qResult, setQResult] = useState(null);
+  const [qError, setQError] = useState('');
+  const [qLoading, setQLoading] = useState(false);
+
   const fieldCacheRef = useRef(new Map());
   const tsCacheRef = useRef(new Map());
 
@@ -298,6 +306,77 @@ export default function App() {
     setSelectedNode(idx);
   }, []);
 
+  const handlePointPredict = useCallback((e) => {
+    e.preventDefault();
+    setQError('');
+    setQResult(null);
+    const xNum = parseFloat(qx);
+    const yNum = parseFloat(qy);
+    const zNum = parseFloat(qz);
+    if (Number.isNaN(xNum) || (queryExp !== 'heat1d' && Number.isNaN(yNum)) || (queryExp === 'heat3d' && Number.isNaN(zNum))) {
+      setQError('Enter valid numeric coordinates.');
+      return;
+    }
+    const pts =
+      queryExp === 'heat1d'
+        ? [[xNum]]
+        : queryExp === 'heat2d'
+          ? [[xNum / 1000, yNum / 1000]]
+          : [[xNum / 1000, yNum / 1000, zNum / 1000]];
+
+    setQLoading(true);
+    fetch(`${API_BASE}/predict`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ experiment_id: queryExp, time_s: Math.min(timeVal, maxTime), points: pts }),
+    })
+      .then(async (r) => {
+        const body = await r.json();
+        if (!r.ok) throw new Error(body.detail || `HTTP ${r.status}`);
+        return body;
+      })
+      .then((data) => {
+        setQResult({ value: data.predictions[0], unit: data.unit, time: data.time_s });
+        setQLoading(false);
+      })
+      .catch((err) => {
+        setQError(err.message);
+        setQLoading(false);
+      });
+  }, [qx, qy, qz, queryExp, timeVal, maxTime]);
+
+  const inverseConvPlot = useMemo(() => {
+    const hist = metricsData?.inverse3d?.convergence_history;
+    if (!hist?.length) return { data: [], layout: {} };
+    const trueAlpha = metricsData.inverse3d.alpha_true_m2_s * 1e6;
+    return {
+      data: [
+        { x: hist.map((h) => h.step), y: hist.map((h) => h.alpha_mm2_s), name: 'Estimated α', mode: 'lines', line: { color: '#f59e0b', width: 2.5 } },
+        { x: [hist[0].step, hist[hist.length - 1].step], y: [trueAlpha, trueAlpha], name: 'Ground truth α', mode: 'lines', line: { color: '#38bdf8', dash: 'dash', width: 2 } },
+      ],
+      layout: {
+        xaxis: { title: 'Optimization iteration' },
+        yaxis: { title: 'Diffusivity α [mm²/s]' },
+      },
+    };
+  }, [metricsData]);
+
+  const inverseSensorPlot = useMemo(() => {
+    const rows = metricsData?.inverse3d?.sensor_comparisons_tmax;
+    if (!rows?.length) return { data: [], layout: {} };
+    return {
+      data: [
+        { x: rows.map((r) => `${r.sensor_id} (${r.split})`), y: rows.map((r) => r.observed_C), name: 'Simulated sensor', type: 'bar', marker: { color: '#38bdf8' } },
+        { x: rows.map((r) => `${r.sensor_id} (${r.split})`), y: rows.map((r) => r.predicted_C), name: 'Inverse PINN', type: 'bar', marker: { color: '#f59e0b' } },
+      ],
+      layout: {
+        barmode: 'group',
+        xaxis: { title: 'Virtual thermocouple (split)' },
+        yaxis: { title: 'Temperature at t = 20 s [°C]' },
+      },
+    };
+  }, [metricsData]);
+
   const currentExpMetrics = metricsData?.[selectedExp];
   const isOffline = health?.status === 'offline';
 
@@ -518,6 +597,60 @@ export default function App() {
               <PlotlyChart data={primaryPlot.data} layout={primaryPlot.layout} height={300} />
             </div>
           )}
+
+          {selectedExp === 'inverse3d' && metricsData?.inverse3d?.convergence_history && (
+            <>
+              <div className="chart-block">
+                <div className="section-head">
+                  <h2 className="section-title">Inverse Diffusivity Convergence</h2>
+                  <span className="section-hint">Joint PDE + sparse train-sensor optimization</span>
+                </div>
+                <PlotlyChart data={inverseConvPlot.data} layout={inverseConvPlot.layout} height={300} />
+              </div>
+
+              <div className="chart-block">
+                <div className="section-head">
+                  <h2 className="section-title">Simulated Sensors vs Inverse PINN (t = 20 s)</h2>
+                  <span className="section-hint">Train / Val / Test splits (sensors.csv)</span>
+                </div>
+                <PlotlyChart data={inverseSensorPlot.data} layout={inverseSensorPlot.layout} height={300} />
+              </div>
+            </>
+          )}
+
+          <div className="chart-block chart-block-full">
+            <div className="section-head">
+              <h2 className="section-title">Direct PINN Point Query</h2>
+              <span className="section-hint">Evaluate checkpoint via POST /predict at current time</span>
+            </div>
+            <form className="query-bar" onSubmit={handlePointPredict}>
+              <label className="control-label">
+                {queryExp === 'heat1d' ? 'x*' : 'x [mm]'}
+                <input className="query-input" style={{ marginLeft: 6 }} value={qx} onChange={(e) => setQx(e.target.value)} />
+              </label>
+              {queryExp !== 'heat1d' && (
+                <label className="control-label">
+                  y [mm]
+                  <input className="query-input" style={{ marginLeft: 6 }} value={qy} onChange={(e) => setQy(e.target.value)} />
+                </label>
+              )}
+              {queryExp === 'heat3d' && (
+                <label className="control-label">
+                  z [mm]
+                  <input className="query-input" style={{ marginLeft: 6 }} value={qz} onChange={(e) => setQz(e.target.value)} />
+                </label>
+              )}
+              <button type="submit" className="btn-action" disabled={qLoading || isOffline}>
+                {qLoading ? 'Predicting…' : 'Predict'}
+              </button>
+              {qResult && (
+                <span className="query-result mono">
+                  Predicted: <strong>{qResult.value.toFixed(3)} {qResult.unit}</strong> @ {qResult.time.toFixed(2)}
+                </span>
+              )}
+              {qError && <span className="query-err">{qError}</span>}
+            </form>
+          </div>
 
           {currentExpMetrics?.metrics && (
             <div className="chart-block chart-block-full">
