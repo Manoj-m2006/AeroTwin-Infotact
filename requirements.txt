@@ -3,3 +3,4 @@ numpy
 matplotlib
 gmsh
 scikit-fem
+cadquery
