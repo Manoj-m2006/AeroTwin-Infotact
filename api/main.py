@@ -68,7 +68,7 @@ def model_metadata(experiment_id: str) -> dict[str, Any]:
 @app.get("/metrics")
 def all_metrics() -> dict[str, Any]:
     out: dict[str, Any] = {}
-    for exp_id in ["heat1d", "heat2d", "heat3d", "inverse3d"]:
+    for exp_id in ["heat1d", "heat2d", "heat3d", "heat3d_case002", "inverse3d"]:
         try:
             out[exp_id] = get_experiment_metrics(exp_id)
         except FileNotFoundError:

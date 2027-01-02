@@ -21,10 +21,13 @@ class ExperimentSummary(BaseModel):
     status: str
     is_simulated: bool = True
     description: str
+    material_mode: str | None = None
+    h_gas_w_m2k: float | None = None
+    t_gas_max_c: float | None = None
 
 
 class PredictRequest(BaseModel):
-    experiment_id: Literal["heat1d", "heat2d", "heat3d"]
+    experiment_id: Literal["heat1d", "heat2d", "heat3d", "heat3d_case002"]
     time_s: float = Field(..., ge=0.0, le=20.0, description="Physical or dimensionless time.")
     points: list[list[float]] | None = Field(
         default=None,

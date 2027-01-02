@@ -24,13 +24,20 @@ CHECKPOINT_MAP = {
     "heat1d": ROOT_DIR / "data" / "checkpoints" / "heat1d_seed0.pt",
     "heat2d": ROOT_DIR / "data" / "checkpoints" / "heat2d_seed42.pt",
     "heat3d": ROOT_DIR / "data" / "checkpoints" / "heat3d_seed42.pt",
+    "heat3d_case002": ROOT_DIR / "data" / "checkpoints" / "heat3d_case002_seed42.pt",
 }
 
 METRICS_MAP = {
     "heat1d": ROOT_DIR / "data" / "reference" / "heat1d_metrics.json",
     "heat2d": ROOT_DIR / "data" / "reference" / "heat2d_metrics.json",
     "heat3d": ROOT_DIR / "data" / "reference" / "heat3d_metrics.json",
+    "heat3d_case002": ROOT_DIR / "data" / "reference" / "heat3d_case002_metrics.json",
     "inverse3d": ROOT_DIR / "data" / "reference" / "inverse_metrics.json",
+}
+
+CASE_NPZ_MAP = {
+    "heat3d": ("heat3d", ROOT_DIR / "data" / "reference" / "case_001.npz"),
+    "heat3d_case002": ("heat3d_case002", ROOT_DIR / "data" / "reference" / "case_002.npz"),
 }
 
 _MODEL_CACHE: dict[str, tuple[torch.nn.Module, dict[str, Any]]] = {}
@@ -90,7 +97,7 @@ def load_model_and_config(experiment_id: str) -> tuple[torch.nn.Module, dict[str
         model: torch.nn.Module = Heat1DPINN(width=width, depth=depth)
     elif experiment_id == "heat2d":
         model = Heat2DPINN(width=width, depth=depth)
-    elif experiment_id == "heat3d":
+    elif experiment_id in ("heat3d", "heat3d_case002"):
         model = Heat3DPINN(width=width, depth=depth)
     else:
         raise KeyError(f"Unsupported model type: {experiment_id}")
@@ -123,11 +130,25 @@ def list_experiments() -> list[dict[str, Any]]:
         },
         {
             "experiment_id": "heat3d",
-            "title": "3D Twisted Blade Thermal PINN",
+            "title": "3D Blade Case 001 (Baseline)",
             "dimension": "3D",
             "status": "completed",
             "is_simulated": True,
-            "description": "3D transient conduction on twisted/tapered NACA 0012 blade vs 3D FEM (case_001.npz).",
+            "description": "3D transient conduction on twisted NACA 0012 blade (constant k, cp) vs case_001.npz.",
+            "material_mode": "constant",
+            "h_gas_w_m2k": 450.0,
+            "t_gas_max_c": 900.0,
+        },
+        {
+            "experiment_id": "heat3d_case002",
+            "title": "3D Blade Case 002 (High-Load k(T), cp(T))",
+            "dimension": "3D",
+            "status": "completed",
+            "is_simulated": True,
+            "description": "3D nonlinear conduction with temperature-dependent Inconel 718 k(T), cp(T) vs case_002.npz.",
+            "material_mode": "temperature_dependent",
+            "h_gas_w_m2k": 650.0,
+            "t_gas_max_c": 1050.0,
         },
         {
             "experiment_id": "inverse3d",
@@ -192,13 +213,14 @@ def predict_points(
         temps = (t0_c + (t_gas_max_c - t0_c) * theta).tolist()
         return [float(v) for v in temps], "degC"
 
-    if experiment_id == "heat3d":
+    if experiment_id in CASE_NPZ_MAP:
         l_ref = float(cfg["geometry"]["chord_root_m"])
         t0_c = float(cfg["physics"]["t0_c"])
         t_gas_max_c = float(cfg["physics"]["t_gas_max_c"])
         t_max_s = float(cfg["physics"]["t_max_s"])
         if points is None:
-            ref = _get_npz("heat3d", ROOT_DIR / "data" / "reference" / "case_001.npz")
+            cache_name, npz_path = CASE_NPZ_MAP[experiment_id]
+            ref = _get_npz(cache_name, npz_path)
             pts = ref["nodes_xyz"]
         else:
             pts = np.asarray(points, dtype=np.float32)
@@ -259,22 +281,25 @@ def get_field_comparison(experiment_id: str, time_s: float) -> dict[str, Any]:
             "triangles_2d": ref["triangles"].tolist(),
         }
 
-    if experiment_id == "heat3d":
-        ref = _get_npz("heat3d", ROOT_DIR / "data" / "reference" / "case_001.npz")
+    if experiment_id in CASE_NPZ_MAP:
+        cache_name, npz_path = CASE_NPZ_MAP[experiment_id]
+        ref = _get_npz(cache_name, npz_path)
         times_s = ref["times_s"]
         idx = int(np.argmin(np.abs(times_s - time_s)))
         nodes_xyz = ref["nodes_xyz"]
         coords = nodes_xyz.tolist()
-        pinn_vals, unit = predict_points("heat3d", float(times_s[idx]), coords)
+        pinn_vals, unit = predict_points(experiment_id, float(times_s[idx]), coords)
         ref_vals = ref["temp_c"][idx].tolist()
         err_vals = [abs(p - r) for p, r in zip(pinn_vals, ref_vals)]
 
-        sensors_df = _get_sensors_df()
-        t_closest = float(sensors_df.iloc[(sensors_df["time_s"] - times_s[idx]).abs().argmin()]["time_s"])
-        sensors_sub = sensors_df[sensors_df["time_s"] == t_closest].to_dict(orient="records")
+        sensors_sub = None
+        if experiment_id == "heat3d":
+            sensors_df = _get_sensors_df()
+            t_closest = float(sensors_df.iloc[(sensors_df["time_s"] - times_s[idx]).abs().argmin()]["time_s"])
+            sensors_sub = sensors_df[sensors_df["time_s"] == t_closest].to_dict(orient="records")
 
         return {
-            "experiment_id": "heat3d",
+            "experiment_id": experiment_id,
             "time_s": float(times_s[idx]),
             "unit": unit,
             "is_simulated": True,
@@ -352,8 +377,9 @@ def get_location_timeseries(experiment_id: str, node_index: int = 0) -> dict[str
             "abs_error": [float(v) for v in err_vals],
         }
 
-    if experiment_id == "heat3d":
-        ref = _get_npz("heat3d", ROOT_DIR / "data" / "reference" / "case_001.npz")
+    if experiment_id in CASE_NPZ_MAP:
+        cache_name, npz_path = CASE_NPZ_MAP[experiment_id]
+        ref = _get_npz(cache_name, npz_path)
         nodes_xyz = ref["nodes_xyz"]
         times_s = ref["times_s"]
         idx = int(np.clip(node_index, 0, len(nodes_xyz) - 1))
@@ -376,7 +402,7 @@ def get_location_timeseries(experiment_id: str, node_index: int = 0) -> dict[str
         ref_vals = ref["temp_c"][step_ids, idx].tolist()
         err_vals = [abs(p - r) for p, r in zip(pinn_vals, ref_vals)]
         return {
-            "experiment_id": "heat3d",
+            "experiment_id": experiment_id,
             "location_label": f"Node {idx} ({pt[0]*1000:.1f}, {pt[1]*1000:.1f}, {pt[2]*1000:.1f}) mm",
             "coordinates": [float(pt[0]), float(pt[1]), float(pt[2])],
             "unit": "degC",
