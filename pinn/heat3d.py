@@ -19,6 +19,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from eval.metrics import compute_regression_metrics
+from reference.materials import Inconel718Material
 
 
 class Heat3DPINN(nn.Module):
@@ -116,6 +117,13 @@ def compute_3d_physics_loss(
     bi_gas: torch.Tensor | float,
     bi_root: float,
     tau_ramp: float,
+    material: Inconel718Material | None = None,
+    t0_c: float = 300.0,
+    delta_t_c: float = 600.0,
+    t_max_s: float = 20.0,
+    l_ref: float = 0.08,
+    h_gas: float = 450.0,
+    h_root: float = 1200.0,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Compute 3D heat PDE loss, gas-surface Robin BC loss, and cooled-root Robin BC loss."""
     xf = pts_f[:, 0:1]
@@ -130,7 +138,16 @@ def compute_3d_physics_loss(
     theta_yy = grad(theta_y, yf)
     theta_zz = grad(theta_z, zf)
 
-    res_pde = theta_tau - fo_3d * (theta_xx + theta_yy + theta_zz)
+    if material is not None and material.mode == "temperature_dependent":
+        temp_f = t0_c + delta_t_c * theta_f
+        k_f = material.k_torch(temp_f)
+        cp_f = material.cp_torch(temp_f)
+        scale_f = t_max_s / (material.rho * cp_f * (l_ref**2))
+        grad_sq = theta_x**2 + theta_y**2 + theta_z**2
+        rhs_pde = scale_f * (k_f * (theta_xx + theta_yy + theta_zz) + material.dk_dt * delta_t_c * grad_sq)
+        res_pde = theta_tau - rhs_pde
+    else:
+        res_pde = theta_tau - fo_3d * (theta_xx + theta_yy + theta_zz)
     loss_pde = torch.mean(res_pde**2)
 
     xg, yg, zg = pts_gas[:, 0:1], pts_gas[:, 1:2], pts_gas[:, 2:3]
@@ -141,7 +158,11 @@ def compute_3d_physics_loss(
         + grad(theta_g, zg) * n_gas[:, 2:3]
     )
     g_tau = torch.clamp(tau_gas / tau_ramp, max=1.0)
-    loss_gas = torch.mean((dtheta_dn_g + bi_gas * (theta_g - g_tau)) ** 2)
+    if material is not None and material.mode == "temperature_dependent":
+        bi_g_eff = h_gas * l_ref / material.k_torch(t0_c + delta_t_c * theta_g)
+    else:
+        bi_g_eff = bi_gas
+    loss_gas = torch.mean((dtheta_dn_g + bi_g_eff * (theta_g - g_tau)) ** 2)
 
     xr, yr, zr = pts_root[:, 0:1], pts_root[:, 1:2], pts_root[:, 2:3]
     theta_r = model(xr, yr, zr, tau_root)
@@ -150,7 +171,11 @@ def compute_3d_physics_loss(
         + grad(theta_r, yr) * n_root[:, 1:2]
         + grad(theta_r, zr) * n_root[:, 2:3]
     )
-    loss_root = torch.mean((dtheta_dn_r + bi_root * theta_r) ** 2)
+    if material is not None and material.mode == "temperature_dependent":
+        bi_r_eff = h_root * l_ref / material.k_torch(t0_c + delta_t_c * theta_r)
+    else:
+        bi_r_eff = bi_root
+    loss_root = torch.mean((dtheta_dn_r + bi_r_eff * theta_r) ** 2)
 
     return loss_pde + loss_gas + loss_root, loss_pde, loss_gas, loss_root
 
@@ -165,7 +190,8 @@ def train_heat3d(cfg: dict[str, Any], save_artifacts: bool = True) -> dict[str, 
     if device.type == "cuda":
         torch.cuda.manual_seed_all(seed)
 
-    ref_path = ROOT_DIR / "data" / "reference" / "case_001.npz"
+    ref_rel = cfg.get("fem_reference", {}).get("output_npz", "data/reference/case_001.npz")
+    ref_path = ROOT_DIR / ref_rel
     ref_data = np.load(ref_path)
     nodes_xyz = ref_data["nodes_xyz"]
     tets = ref_data["tetrahedra"]
@@ -176,15 +202,26 @@ def train_heat3d(cfg: dict[str, Any], save_artifacts: bool = True) -> dict[str, 
     temp_c = ref_data["temp_c"]
 
     l_ref = float(cfg["geometry"]["chord_root_m"])
-    k = float(cfg["material"]["k_w_mk"])
-    rho = float(cfg["material"]["rho_kg_m3"])
-    cp = float(cfg["material"]["cp_j_kgk"])
+    mat_cfg = cfg["material"]
+    material = Inconel718Material(
+        k_ref=float(mat_cfg["k_w_mk"]),
+        rho=float(mat_cfg["rho_kg_m3"]),
+        cp_ref=float(mat_cfg["cp_j_kgk"]),
+        dk_dt=float(mat_cfg.get("dk_dt", 0.0)),
+        dcp_dt=float(mat_cfg.get("dcp_dt", 0.0)),
+        t_ref_c=float(mat_cfg.get("t_ref_c", 25.0)),
+        mode=str(mat_cfg.get("mode", "constant")),
+    )
+    k = material.k_ref
+    rho = material.rho
+    cp = material.cp_ref
     alpha = k / (rho * cp)
 
     h_gas = float(cfg["physics"]["h_gas_w_m2k"])
     h_root = float(cfg["physics"]["h_root_w_m2k"])
     t0_c = float(cfg["physics"]["t0_c"])
     t_gas_max_c = float(cfg["physics"]["t_gas_max_c"])
+    delta_t_c = t_gas_max_c - t0_c
     t_ramp_s = float(cfg["physics"]["t_ramp_s"])
     t_max_s = float(cfg["physics"]["t_max_s"])
     eval_times_s = [float(v) for v in cfg["physics"]["eval_times_s"]]
@@ -250,6 +287,8 @@ def train_heat3d(cfg: dict[str, Any], save_artifacts: bool = True) -> dict[str, 
             pts_gas, tau_gas, gas_n_pool[idx_g],
             pts_root, tau_root, root_n_pool[idx_r],
             fo_3d=fo_3d, bi_gas=bi_gas, bi_root=bi_root, tau_ramp=tau_ramp,
+            material=material, t0_c=t0_c, delta_t_c=delta_t_c,
+            t_max_s=t_max_s, l_ref=l_ref, h_gas=h_gas, h_root=h_root,
         )
         loss.backward()
         optimizer.step()
@@ -279,6 +318,8 @@ def train_heat3d(cfg: dict[str, Any], save_artifacts: bool = True) -> dict[str, 
                 pts_g_lb, tau_g_lb, gas_n_pool[:1000],
                 pts_r_lb, tau_r_lb, root_n_pool[:300],
                 fo_3d=fo_3d, bi_gas=bi_gas, bi_root=bi_root, tau_ramp=tau_ramp,
+                material=material, t0_c=t0_c, delta_t_c=delta_t_c,
+                t_max_s=t_max_s, l_ref=l_ref, h_gas=h_gas, h_root=h_root,
             )
             loss_val.backward()
             return loss_val
@@ -312,6 +353,8 @@ def train_heat3d(cfg: dict[str, Any], save_artifacts: bool = True) -> dict[str, 
         pts_g_val, tau_g_val, gas_n_pool[:500],
         pts_r_val, tau_r_val, root_n_pool[:200],
         fo_3d=fo_3d, bi_gas=bi_gas, bi_root=bi_root, tau_ramp=tau_ramp,
+        material=material, t0_c=t0_c, delta_t_c=delta_t_c,
+        t_max_s=t_max_s, l_ref=l_ref, h_gas=h_gas, h_root=h_root,
     )
     residuals = {
         "total_physics_mse": float(tot_res.item()),
@@ -324,6 +367,9 @@ def train_heat3d(cfg: dict[str, Any], save_artifacts: bool = True) -> dict[str, 
     if save_artifacts:
         ckpt_dir = ROOT_DIR / "data" / "checkpoints"
         ckpt_dir.mkdir(parents=True, exist_ok=True)
+        ckpt_name = cfg["model"].get("checkpoint_name", f"heat3d_seed{seed}.pt")
+        metrics_name = cfg["model"].get("metrics_name", "heat3d_metrics.json")
+        plot_name = cfg["model"].get("plot_name", "heat3d_validation.png")
         torch.save(
             {
                 "seed": seed,
@@ -332,12 +378,12 @@ def train_heat3d(cfg: dict[str, Any], save_artifacts: bool = True) -> dict[str, 
                 "metrics": metrics,
                 "residuals": residuals,
             },
-            ckpt_dir / f"heat3d_seed{seed}.pt",
+            ckpt_dir / ckpt_name,
         )
 
         ref_dir = ROOT_DIR / "data" / "reference"
-        with (ref_dir / "heat3d_metrics.json").open("w", encoding="utf-8") as f:
-            json.dump({"device": str(device), "fo_3d": fo_3d, "bi_gas": bi_gas, "bi_root": bi_root, "metrics": metrics, "residuals": residuals}, f, indent=2)
+        with (ref_dir / metrics_name).open("w", encoding="utf-8") as f:
+            json.dump({"device": str(device), "material_mode": material.mode, "fo_3d": fo_3d, "bi_gas": bi_gas, "bi_root": bi_root, "metrics": metrics, "residuals": residuals}, f, indent=2)
 
         # 3D scatter comparison at t = t_max_s
         with torch.no_grad():
@@ -373,7 +419,7 @@ def train_heat3d(cfg: dict[str, Any], save_artifacts: bool = True) -> dict[str, 
             ax.set_zlabel("z [mm]")
 
         plt.tight_layout()
-        plt.savefig(ref_dir / "heat3d_validation.png", dpi=150)
+        plt.savefig(ref_dir / plot_name, dpi=150)
         plt.close()
 
     return {"model": model, "metrics": metrics, "residuals": residuals, "loss_history": loss_history}

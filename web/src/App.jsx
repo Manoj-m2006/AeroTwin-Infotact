@@ -20,6 +20,7 @@ const FIELD_MODES = [
 export default function App() {
   const [health, setHealth] = useState(null);
   const [selectedExp, setSelectedExp] = useState('heat3d');
+  const [bladeCase, setBladeCase] = useState('heat3d');
   const [timeVal, setTimeVal] = useState(20.0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [fieldMode, setFieldMode] = useState('pinn');
@@ -42,9 +43,10 @@ export default function App() {
   const fieldCacheRef = useRef(new Map());
   const tsCacheRef = useRef(new Map());
 
-  const queryExp = selectedExp === 'inverse3d' ? 'heat3d' : selectedExp;
+  const queryExp = selectedExp === 'inverse3d' ? 'heat3d' : selectedExp === 'heat3d' ? bladeCase : selectedExp;
   const maxTime = queryExp === 'heat1d' ? 1.0 : 20.0;
   const timeStep = queryExp === 'heat1d' ? 0.05 : 1.0;
+  const is3DView = queryExp === 'heat3d' || queryExp === 'heat3d_case002';
 
   // Initial health & metrics load
   useEffect(() => {
@@ -164,7 +166,7 @@ export default function App() {
   const colorRange = useMemo(() => {
     if (!summaryStats) return [300, 900];
     if (scaleMode === 'physical' && queryExp !== 'heat1d' && fieldMode !== 'error') {
-      return [300, 900];
+      return queryExp === 'heat3d_case002' ? [350, 1050] : [300, 900];
     }
     return [summaryStats.min, summaryStats.max];
   }, [summaryStats, scaleMode, queryExp, fieldMode]);
@@ -313,7 +315,7 @@ export default function App() {
     const xNum = parseFloat(qx);
     const yNum = parseFloat(qy);
     const zNum = parseFloat(qz);
-    if (Number.isNaN(xNum) || (queryExp !== 'heat1d' && Number.isNaN(yNum)) || (queryExp === 'heat3d' && Number.isNaN(zNum))) {
+    if (Number.isNaN(xNum) || (queryExp !== 'heat1d' && Number.isNaN(yNum)) || (is3DView && Number.isNaN(zNum))) {
       setQError('Enter valid numeric coordinates.');
       return;
     }
@@ -343,7 +345,7 @@ export default function App() {
         setQError(err.message);
         setQLoading(false);
       });
-  }, [qx, qy, qz, queryExp, timeVal, maxTime]);
+  }, [qx, qy, qz, queryExp, is3DView, timeVal, maxTime]);
 
   const inverseConvPlot = useMemo(() => {
     const hist = metricsData?.inverse3d?.convergence_history;
@@ -377,7 +379,23 @@ export default function App() {
     };
   }, [metricsData]);
 
-  const currentExpMetrics = metricsData?.[selectedExp];
+  const inverseHConvPlot = useMemo(() => {
+    const hist = metricsData?.inverse3d?.convergence_history;
+    if (!hist?.length || hist[0].h_w_m2k === undefined) return { data: [], layout: {} };
+    const trueH = metricsData.inverse3d.h_true_w_m2k;
+    return {
+      data: [
+        { x: hist.map((h) => h.step), y: hist.map((h) => h.h_w_m2k), name: 'Estimated h_gas', mode: 'lines', line: { color: '#34d399', width: 2.5 } },
+        { x: [hist[0].step, hist[hist.length - 1].step], y: [trueH, trueH], name: 'Ground truth h_gas', mode: 'lines', line: { color: '#38bdf8', dash: 'dash', width: 2 } },
+      ],
+      layout: {
+        xaxis: { title: 'Optimization iteration' },
+        yaxis: { title: 'h_gas [W/(m²·K)]' },
+      },
+    };
+  }, [metricsData]);
+
+  const currentExpMetrics = metricsData?.[selectedExp === 'heat3d' ? bladeCase : selectedExp];
   const isOffline = health?.status === 'offline';
 
   return (
@@ -429,6 +447,28 @@ export default function App() {
               ))}
             </div>
 
+            {selectedExp === 'heat3d' && (
+              <>
+                <span className="control-label" style={{ marginLeft: 8 }}>Case</span>
+                <div className="segmented">
+                  <button
+                    type="button"
+                    className={`seg-btn ${bladeCase === 'heat3d' ? 'seg-btn-active' : ''}`}
+                    onClick={() => { setIsPlaying(false); setBladeCase('heat3d'); }}
+                  >
+                    Case 001 (Const)
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${bladeCase === 'heat3d_case002' ? 'seg-btn-active' : ''}`}
+                    onClick={() => { setIsPlaying(false); setBladeCase('heat3d_case002'); }}
+                  >
+                    Case 002 (k(T), cp(T))
+                  </button>
+                </div>
+              </>
+            )}
+
             {queryExp !== 'heat1d' && fieldMode !== 'error' && (
               <>
                 <span className="control-label" style={{ marginLeft: 8 }}>Scale</span>
@@ -445,7 +485,7 @@ export default function App() {
                     className={`seg-btn ${scaleMode === 'physical' ? 'seg-btn-active' : ''}`}
                     onClick={() => setScaleMode('physical')}
                   >
-                    300–900 °C
+                    {queryExp === 'heat3d_case002' ? '350–1050 °C' : '300–900 °C'}
                   </button>
                 </div>
               </>
@@ -489,22 +529,24 @@ export default function App() {
         <section className="hero-section">
           <div className="section-head">
             <h1 className="section-title">
-              {queryExp === 'heat3d'
-                ? '3D Twisted Blade Thermal Field'
-                : queryExp === 'heat2d'
-                  ? '2D NACA 0012 Airfoil Thermal Field'
-                  : '1D Transient Heat Conduction Profile'}
+              {queryExp === 'heat3d_case002'
+                ? '3D Twisted Blade — Case 002 (Temperature-Dependent k(T), cp(T))'
+                : queryExp === 'heat3d'
+                  ? '3D Twisted Blade — Case 001 (Constant Properties)'
+                  : queryExp === 'heat2d'
+                    ? '2D NACA 0012 Airfoil Thermal Field'
+                    : '1D Transient Heat Conduction Profile'}
             </h1>
             <span className="section-hint">
               {loading
                 ? 'Updating field…'
-                : queryExp === 'heat3d'
+                : is3DView
                   ? 'Drag to orbit · Scroll to zoom · Click blade to inspect node'
                   : 'Real-time PINN vs numerical reference'}
             </span>
           </div>
 
-          {queryExp === 'heat3d' && fieldData?.surface_tris ? (
+          {is3DView && fieldData?.surface_tris ? (
             <Blade3DViewer
               coordinates={fieldData.coordinates}
               surfaceTris={fieldData.surface_tris}
@@ -554,6 +596,12 @@ export default function App() {
                   <div className="telemetry-label">α Rel Error</div>
                   <div className="telemetry-val mono">{currentExpMetrics.alpha_rel_error_pct.toFixed(2)}%</div>
                 </div>
+                {currentExpMetrics.h_estimated_w_m2k !== undefined && (
+                  <div className="telemetry-item">
+                    <div className="telemetry-label">Estimated h_gas (True {currentExpMetrics.h_true_w_m2k})</div>
+                    <div className="telemetry-val mono">{currentExpMetrics.h_estimated_w_m2k.toFixed(1)} W/m²K</div>
+                  </div>
+                )}
               </>
             )}
             {selectedExp === 'heat1d' && currentExpMetrics?.seeds?.[0]?.lbfgs_metrics?.['1.0'] && (
@@ -588,7 +636,7 @@ export default function App() {
             <PlotlyChart data={errorHistPlot.data} layout={errorHistPlot.layout} height={310} />
           </div>
 
-          {queryExp === 'heat3d' && (
+          {is3DView && (
             <div className="chart-block chart-block-full">
               <div className="section-head">
                 <h2 className="section-title">Spanwise Temperature Profile (z-axis)</h2>
@@ -608,7 +656,17 @@ export default function App() {
                 <PlotlyChart data={inverseConvPlot.data} layout={inverseConvPlot.layout} height={300} />
               </div>
 
-              <div className="chart-block">
+              {inverseHConvPlot.data.length > 0 && (
+                <div className="chart-block">
+                  <div className="section-head">
+                    <h2 className="section-title">Inverse h_gas Convergence</h2>
+                    <span className="section-hint">Simultaneous convective coefficient recovery</span>
+                  </div>
+                  <PlotlyChart data={inverseHConvPlot.data} layout={inverseHConvPlot.layout} height={300} />
+                </div>
+              )}
+
+              <div className="chart-block chart-block-full">
                 <div className="section-head">
                   <h2 className="section-title">Simulated Sensors vs Inverse PINN (t = 20 s)</h2>
                   <span className="section-hint">Train / Val / Test splits (sensors.csv)</span>
@@ -634,7 +692,7 @@ export default function App() {
                   <input className="query-input" style={{ marginLeft: 6 }} value={qy} onChange={(e) => setQy(e.target.value)} />
                 </label>
               )}
-              {queryExp === 'heat3d' && (
+              {is3DView && (
                 <label className="control-label">
                   z [mm]
                   <input className="query-input" style={{ marginLeft: 6 }} value={qz} onChange={(e) => setQz(e.target.value)} />

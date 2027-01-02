@@ -28,7 +28,8 @@ def test_experiments_endpoint() -> None:
     resp = client.get("/experiments")
     assert resp.status_code == 200
     items = resp.json()
-    assert len(items) == 4
+    assert len(items) == 5
+    assert "heat3d_case002" in [i["experiment_id"] for i in items]
     assert all(item["is_simulated"] is True for item in items)
 
 
@@ -105,3 +106,19 @@ def test_field_heat1d_and_heat3d_and_metrics() -> None:
 
     bad_t1 = client.get("/field/heat1d?time_s=5.0")
     assert bad_t1.status_code == 422
+
+    # Multi-case Case 002 checks
+    f3_c2 = client.get("/field/heat3d_case002?time_s=20.0")
+    assert f3_c2.status_code == 200
+    assert f3_c2.json()["experiment_id"] == "heat3d_case002"
+
+    ts3_c2 = client.get("/timeseries/heat3d_case002?node_index=10")
+    assert ts3_c2.status_code == 200
+    assert len(ts3_c2.json()["times"]) == 21
+
+    p3_c2 = client.post(
+        "/predict",
+        json={"experiment_id": "heat3d_case002", "time_s": 20.0, "points": [[0.04, 0.0, 0.06]]},
+    )
+    assert p3_c2.status_code == 200
+    assert 350.0 <= p3_c2.json()["predictions"][0] <= 1050.0

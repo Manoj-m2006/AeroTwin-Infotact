@@ -1,0 +1,43 @@
+experiment: heat3d_blade_case002
+case_id: case_002
+geometry:
+  mesh_path: data/geometry/blade.msh
+  chord_root_m: 0.08
+  taper_ratio: 0.70
+  span_m: 0.12
+  tip_twist_deg: 20.0
+material:
+  name: Inconel_718_temperature_dependent
+  mode: temperature_dependent
+  k_w_mk: 11.4
+  rho_kg_m3: 8190.0
+  cp_j_kgk: 435.0
+  dk_dt: 0.0155
+  dcp_dt: 0.220
+  t_ref_c: 25.0
+physics:
+  h_gas_w_m2k: 650.0
+  h_root_w_m2k: 1200.0
+  t0_c: 350.0
+  t_coolant_c: 350.0
+  t_gas_max_c: 1050.0
+  t_ramp_s: 2.0
+  t_max_s: 20.0
+  eval_times_s: [2.0, 5.0, 10.0, 20.0]
+fem_reference:
+  nt: 100
+  output_npz: data/reference/case_002.npz
+model:
+  width: 64
+  depth: 4
+  checkpoint_name: heat3d_case002_seed42.pt
+  metrics_name: heat3d_case002_metrics.json
+  plot_name: heat3d_case002_validation.png
+training:
+  seed: 42
+  adam_steps: 3500
+  lr: 0.001
+  n_f: 3000
+  n_b_gas: 512
+  n_b_root: 256
+  lbfgs_max_iter: 200

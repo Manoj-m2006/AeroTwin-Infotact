@@ -29,3 +29,9 @@
 - Added root/trailing-edge corner oversampling (`n_b_root=256`, `lbfgs_max_iter=200`) in `pinn/heat3d.py`: 3D Rel L2 improved from 2.74% to 2.49% and MaxAE dropped from 87.04 °C to 69.70 °C at $t=20\ \text{s}$.
 - Added L-BFGS refinement and per-sensor/convergence diagnostics in `pinn/inverse_heat.py`: diffusivity $\alpha$ error improved from 0.59% to 0.45%.
 - Connected `Inverse 3D` convergence & sensor-comparison Plotly charts and interactive `POST /predict` point query in `web/src/App.jsx`.
+
+## Day 6: Multi-Case 3D Simulation, Nonlinear k(T)/cp(T) Physics & Joint Inverse Study
+- Implemented `reference/materials.py` (`Inconel718Material`) with constant and temperature-dependent $k(T), c_p(T)$ modes.
+- Extended `reference/heat3d_fem.py` and `pinn/heat3d.py` to solve nonlinear $\rho c_p(T)\partial T/\partial t = \nabla\cdot(k(T)\nabla T)$ for `configs/heat3d_case002.yaml` (`data/reference/case_002.npz`), achieving **1.1437%** Rel L2 (MAE `6.98 °C`) at $t=20\ \text{s}$.
+- Extended `pinn/inverse_heat.py` with `--joint` $(\alpha, h_{\text{gas}})$ mode, documenting surface-only sensor compensation non-identifiability alongside the validated **0.45%** single-parameter $\alpha$ recovery.
+- Integrated `heat3d_case002` into FastAPI (`api/`) and the React dashboard (`web/src/App.jsx`).
