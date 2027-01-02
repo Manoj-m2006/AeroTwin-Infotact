@@ -18,6 +18,8 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from reference.materials import Inconel718Material
+
 
 def extract_boundary_facets(mesh: MeshTet) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Extract boundary triangle vertex indices, outward unit normals, and root/gas mask."""
@@ -63,9 +65,19 @@ def solve_heat3d_fem(cfg: dict[str, Any]) -> dict[str, np.ndarray]:
     fbasis_root = FacetBasis(mesh, ElementTetP1(), facets=root_facets)
     fbasis_gas = FacetBasis(mesh, ElementTetP1(), facets=gas_facets)
 
-    k = float(cfg["material"]["k_w_mk"])
-    rho = float(cfg["material"]["rho_kg_m3"])
-    cp = float(cfg["material"]["cp_j_kgk"])
+    mat_cfg = cfg["material"]
+    mat = Inconel718Material(
+        k_ref=float(mat_cfg["k_w_mk"]),
+        rho=float(mat_cfg["rho_kg_m3"]),
+        cp_ref=float(mat_cfg["cp_j_kgk"]),
+        dk_dt=float(mat_cfg.get("dk_dt", 0.0)),
+        dcp_dt=float(mat_cfg.get("dcp_dt", 0.0)),
+        t_ref_c=float(mat_cfg.get("t_ref_c", 25.0)),
+        mode=str(mat_cfg.get("mode", "constant")),
+    )
+    k = mat.k_ref
+    rho = mat.rho
+    cp = mat.cp_ref
     h_gas = float(cfg["physics"]["h_gas_w_m2k"])
     h_root = float(cfg["physics"]["h_root_w_m2k"])
     t0_c = float(cfg["physics"]["t0_c"])
@@ -76,12 +88,12 @@ def solve_heat3d_fem(cfg: dict[str, Any]) -> dict[str, np.ndarray]:
     nt = int(cfg["fem_reference"]["nt"])
 
     @BilinearForm
-    def mass_form(u, v, _):
-        return (rho * cp) * u * v
+    def mass_form(u, v, w):
+        return w["rho_cp"] * u * v
 
     @BilinearForm
-    def stiffness_form(u, v, _):
-        return k * dot(fem_grad(u), fem_grad(v))
+    def stiffness_form(u, v, w):
+        return w["k_val"] * dot(fem_grad(u), fem_grad(v))
 
     @BilinearForm
     def robin_gas_lhs(u, v, _):
@@ -99,8 +111,6 @@ def solve_heat3d_fem(cfg: dict[str, Any]) -> dict[str, np.ndarray]:
     def unit_root_rhs(v, _):
         return h_root * v
 
-    M = mass_form.assemble(basis)
-    K = stiffness_form.assemble(basis)
     R_gas = robin_gas_lhs.assemble(fbasis_gas)
     R_root = robin_root_lhs.assemble(fbasis_root)
     b_gas = unit_gas_rhs.assemble(fbasis_gas)
@@ -109,21 +119,35 @@ def solve_heat3d_fem(cfg: dict[str, Any]) -> dict[str, np.ndarray]:
     dt = t_max_s / nt
     times_s = np.linspace(0.0, t_max_s, nt + 1, dtype=np.float64)
 
-    A_mat = (M + dt * (K + R_gas + R_root)).tocsc()
-    solve_A = spla.factorized(A_mat)
-
     n_nodes = mesh.p.shape[1]
     temp_c = np.zeros((nt + 1, n_nodes), dtype=np.float64)
     T_curr = np.full(n_nodes, t0_c, dtype=np.float64)
     temp_c[0] = T_curr
 
-    for n in range(nt):
-        t_next = float(times_s[n + 1])
-        ramp = min(t_next / t_ramp_s, 1.0)
-        t_gas = t0_c + (t_gas_max_c - t0_c) * ramp
-        rhs = M @ T_curr + dt * (t_gas * b_gas + t_cool_c * b_root)
-        T_curr = solve_A(rhs)
-        temp_c[n + 1] = T_curr
+    if mat.mode == "constant":
+        M = mass_form.assemble(basis, rho_cp=rho * cp)
+        K = stiffness_form.assemble(basis, k_val=k)
+        A_mat = (M + dt * (K + R_gas + R_root)).tocsc()
+        solve_A = spla.factorized(A_mat)
+        for n in range(nt):
+            t_next = float(times_s[n + 1])
+            ramp = min(t_next / t_ramp_s, 1.0)
+            t_gas = t0_c + (t_gas_max_c - t0_c) * ramp
+            rhs = M @ T_curr + dt * (t_gas * b_gas + t_cool_c * b_root)
+            T_curr = solve_A(rhs)
+            temp_c[n + 1] = T_curr
+    else:
+        for n in range(nt):
+            t_next = float(times_s[n + 1])
+            ramp = min(t_next / t_ramp_s, 1.0)
+            t_gas = t0_c + (t_gas_max_c - t0_c) * ramp
+            T_qp = basis.interpolate(T_curr)
+            M = mass_form.assemble(basis, rho_cp=rho * mat.cp_numpy(T_qp))
+            K = stiffness_form.assemble(basis, k_val=mat.k_numpy(T_qp))
+            A_mat = (M + dt * (K + R_gas + R_root)).tocsc()
+            rhs = M @ T_curr + dt * (t_gas * b_gas + t_cool_c * b_root)
+            T_curr = spla.spsolve(A_mat, rhs)
+            temp_c[n + 1] = T_curr
 
     surface_tris, surface_normals, is_root_tri = extract_boundary_facets(mesh)
 
@@ -197,27 +221,28 @@ def main() -> None:
         cfg = yaml.safe_load(f)
 
     fem_data = solve_heat3d_fem(cfg)
-    ref_dir = ROOT_DIR / "data" / "reference"
-    ref_dir.mkdir(parents=True, exist_ok=True)
-    npz_path = ref_dir / "case_001.npz"
+    out_rel = cfg.get("fem_reference", {}).get("output_npz", "data/reference/case_001.npz")
+    npz_path = ROOT_DIR / out_rel
+    npz_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(npz_path, **fem_data)
 
-    sensors_df = generate_synthetic_sensors(
-        fem_data,
-        n_sensors=int(cfg["sensors"]["n_sensors"]),
-        noise_std_c=float(cfg["sensors"]["noise_std_c"]),
-        seed=int(cfg["sensors"]["seed"]),
-    )
-    sensors_dir = ROOT_DIR / "data" / "sensors"
-    sensors_dir.mkdir(parents=True, exist_ok=True)
-    csv_path = sensors_dir / "sensors.csv"
-    sensors_df.to_csv(csv_path, index=False)
+    if "sensors" in cfg:
+        sensors_df = generate_synthetic_sensors(
+            fem_data,
+            n_sensors=int(cfg["sensors"]["n_sensors"]),
+            noise_std_c=float(cfg["sensors"]["noise_std_c"]),
+            seed=int(cfg["sensors"]["seed"]),
+        )
+        sensors_dir = ROOT_DIR / "data" / "sensors"
+        sensors_dir.mkdir(parents=True, exist_ok=True)
+        csv_path = sensors_dir / "sensors.csv"
+        sensors_df.to_csv(csv_path, index=False)
+        print(f"Simulated sensors saved -> {csv_path} ({len(sensors_df)} rows)")
 
     print(
         f"3D FEM solved -> {npz_path} ({fem_data['nodes_xyz'].shape[0]} nodes, "
         f"T(t=20s) min={fem_data['temp_c'][-1].min():.2f}C max={fem_data['temp_c'][-1].max():.2f}C)"
     )
-    print(f"Simulated sensors saved -> {csv_path} ({len(sensors_df)} rows)")
 
 
 if __name__ == "__main__":
